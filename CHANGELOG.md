@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.1.1 (2026-12-04)
+
+- License changed from MIT to BSD 3-Clause, to match the other Basin Ledger packages. No code changes.
+
 ## 0.1.0 (2026-12-04)
 
 First version.
