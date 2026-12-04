@@ -1907,6 +1907,7 @@ dependencies = [
     { name = "highspy" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "pandas" },
     { name = "pypsa" },
 ]
 
@@ -1921,7 +1922,8 @@ requires-dist = [
     { name = "bmipy", specifier = ">=2.0" },
     { name = "highspy", specifier = ">=1.7" },
     { name = "numpy", specifier = ">=1.24" },
-    { name = "pypsa", specifier = ">=0.35" },
+    { name = "pandas", specifier = ">=2.0" },
+    { name = "pypsa", specifier = ">=1.4,<1.5" },
 ]
 
 [package.metadata.requires-dev]

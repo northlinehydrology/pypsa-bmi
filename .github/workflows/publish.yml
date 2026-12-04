@@ -1,0 +1,81 @@
+name: publish
+# Push a tag v* (for example v0.1.0) to release: the tests run on Linux, macOS and Windows, the package is built
+# (the source and a pure wheel), the wheel is installed alone and run against the suite on each, and both are
+# published to PyPI by trusted publishing (no stored token) from the environment pypi. The tag then gets a GitHub
+# release with its notes from that version's section of CHANGELOG.md. With the repository switched on in Zenodo,
+# the GitHub release is archived there with a DOI.
+#
+# Before the first release: add this repository as a trusted publisher on PyPI (project pypsa-bmi, workflow
+# publish.yml, environment pypi), and create the environment pypi in the repository's settings.
+on:
+  push:
+    tags: ["v*"]
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: The tag matches the package version
+        run: |
+          test "${GITHUB_REF_NAME#v}" = "$(uv run python -c 'import pypsa_bmi; print(pypsa_bmi.__version__)')"
+          grep -q "^version = \"${GITHUB_REF_NAME#v}\"" pyproject.toml
+          grep -q "^## ${GITHUB_REF_NAME#v} " CHANGELOG.md
+      - run: uv run pytest -q
+      - run: |
+          uv build
+          uvx twine check dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  check:
+    needs: build
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [ubuntu-latest, macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: uv run pytest -q
+      - name: The wheel, installed alone and run against the suite
+        run: uv run python tools/check_wheel.py --out wheels
+
+  pypi:
+    needs: [build, check]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/pypsa-bmi/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - run: ls -l dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    needs: pypi
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          awk -v h="## $v " 'index($0,h)==1{on=1;next} /^## /{on=0} on' CHANGELOG.md > notes.md
+          test -s notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "pypsa-bmi $v" --notes-file notes.md
