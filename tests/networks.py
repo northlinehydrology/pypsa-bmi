@@ -1,0 +1,180 @@
+"""Test networks made from PyPSA's own public example networks, and nothing else.
+
+Each builder takes an example as PyPSA ships it (``pypsa.examples``, downloaded once to PyPSA's cache) and makes it
+fit for rolling-window dispatch, the way a study builds its network outside the wrapper:
+
+1. drop the CO2 cap (a global constraint over the whole horizon);
+2. snapshot weightings to 1 (``storage_hvdc`` has 3 on hourly snapshots);
+3. storage not cyclic;
+4. solve the example's own capacity expansion once and fix the capacities found
+   (``n.optimize.fix_optimal_capacities()``);
+5. tile the example's 10 or 12 hours of load and wind to ``days`` x 24 hourly snapshots, with a fixed factor per
+   day on load and wind (``DAY_LOAD``, ``DAY_WIND``) so that days differ.
+
+Every number not from the example is set here and labelled.
+"""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pypsa
+
+SOLVER_OPTIONS = {"output_flag": False, "threads": 1}
+
+# [A] Day-to-day factors, so the tiled days differ. Load up to +/-15 %, wind from calm to windy.
+DAY_LOAD = (1.00, 0.90, 1.15, 0.95, 1.05, 0.85, 1.10)
+DAY_WIND = (1.00, 0.30, 1.40, 0.70, 1.20, 0.10, 0.90)
+
+for _name in ("pypsa", "linopy", "highspy"):
+    logging.getLogger(_name).setLevel(logging.ERROR)
+
+
+def _prepare(n: pypsa.Network) -> pypsa.Network:
+    n.remove("GlobalConstraint", n.global_constraints.index)
+    n.snapshot_weightings.loc[:, :] = 1.0
+    if not n.storage_units.empty:
+        n.storage_units["cyclic_state_of_charge"] = False
+    status, _ = n.optimize(solver_name="highs", solver_options=SOLVER_OPTIONS, include_objective_constant=False)
+    assert status == "ok", status
+    n.optimize.fix_optimal_capacities()
+    n.model.solver_model = None
+    return n
+
+
+def _clear_results(n: pypsa.Network) -> None:
+    for c in n.components:
+        for attr, df in list(c.dynamic.items()):
+            if attr in ("p", "q", "p0", "p1", "q0", "q1", "state_of_charge", "p_store", "p_dispatch", "spill",
+                        "marginal_price", "status", "start_up", "shut_down", "v_ang", "mu_upper", "mu_lower",
+                        "e") and not df.empty:
+                c.dynamic[attr] = df.iloc[:0, :0]
+
+
+def _tile(n: pypsa.Network, days: int) -> pypsa.Network:
+    old = n.snapshots
+    k = len(old)
+    new = pd.date_range(old[0].normalize(), periods=24 * days, freq="h")
+    pos = np.arange(len(new)) % k
+    day = np.arange(len(new)) // 24
+    load_f = np.array(DAY_LOAD)[day % len(DAY_LOAD)][:, None]
+    wind_f = np.array(DAY_WIND)[day % len(DAY_WIND)][:, None]
+    _clear_results(n)
+    # Every input series, tiled; load and wind scaled by the day's factor.
+    series = {}
+    for c in n.components:
+        for attr, df in c.dynamic.items():
+            if df.empty:
+                continue
+            v = df.to_numpy()[pos]
+            if (c.name, attr) == ("Load", "p_set"):
+                v = v * load_f
+            elif (c.name, attr) == ("Generator", "p_max_pu"):
+                v = np.clip(v * wind_f, 0.0, 1.0)
+            series[(c.name, attr)] = pd.DataFrame(v, index=new, columns=df.columns)
+    n.set_snapshots(new)
+    for (comp, attr), df in series.items():
+        n.c[comp].dynamic[attr] = df
+    return n
+
+
+def meshed(days: int = 3) -> pypsa.Network:
+    """``ac_dc_meshed``: 9 buses (AC and DC), 6 generators (gas and wind), 7 lines, 4 links, no storage."""
+    return _tile(_prepare(pypsa.examples.ac_dc_meshed()), days)
+
+
+def storage(days: int = 3) -> pypsa.Network:
+    """``storage_hvdc``: 6 buses, 12 generators, 6 lines, 2 links and 6 storage units (6 h, 0.9 in, 0.95 out,
+    1 % an hour standing loss)."""
+    return _tile(_prepare(pypsa.examples.storage_hvdc()), days)
+
+
+def lossy(n: pypsa.Network, efficiency: float = 0.97) -> pypsa.Network:
+    """Links with an efficiency below 1 [A], so the balance has a loss term to close on. Each link that runs both
+    ways becomes two, one each way (a lossy link run backwards would make energy; the wrapper refuses it)."""
+    both = n.links.index[n.links.p_min_pu < 0]
+    for name in both:
+        link = n.links.loc[name]
+        n.add("Link", f"{name} reverse", bus0=link.bus1, bus1=link.bus0, p_nom=link.p_nom * -link.p_min_pu,
+              efficiency=efficiency, carrier=link.carrier)
+    n.links["p_min_pu"] = 0.0
+    n.links["efficiency"] = efficiency
+    return n
+
+
+def committable(n: pypsa.Network) -> pypsa.Network:
+    """Gas units under unit commitment [A]: each gas generator with capacity split into two equal units (the
+    second 0.5 a MWh dearer), each with minimum load 60 %, up and down at least 5 h, start-up cost 500 a start, and
+    ramp limits of 50 % of capacity an hour. Both are on before the first hour, long enough to stop at once."""
+    gas = n.generators.index[(n.generators.carrier == "gas") & (n.generators.p_nom > 0)]
+    for g in gas:
+        n.generators.loc[g, "p_nom"] /= 2
+        row = n.generators.loc[g]
+        n.add("Generator", f"{g} 2", bus=row.bus, carrier=row.carrier, p_nom=row.p_nom,
+              marginal_cost=row.marginal_cost + 0.5, efficiency=row.efficiency)
+    gas = n.generators.index[(n.generators.carrier == "gas") & (n.generators.p_nom > 0)]
+    n.generators.loc[gas, "committable"] = True
+    n.generators.loc[gas, "p_min_pu"] = 0.6
+    n.generators.loc[gas, "min_up_time"] = 5
+    n.generators.loc[gas, "min_down_time"] = 5
+    n.generators.loc[gas, "up_time_before"] = 5   # on long enough before the start to be free to stop at once
+    n.generators.loc[gas, "start_up_cost"] = 500.0
+    n.generators.loc[gas, "ramp_limit_up"] = 0.5
+    n.generators.loc[gas, "ramp_limit_down"] = 0.5
+    return n
+
+
+def write(n: pypsa.Network, folder: Path, name: str, **config) -> Path:
+    """Write the network and a config beside it; return the config's path."""
+    folder.mkdir(parents=True, exist_ok=True)
+    nc = folder / f"{name}.nc"
+    n.export_to_netcdf(nc)
+    cfg = folder / f"{name}.toml"
+    config.setdefault("solver_options", SOLVER_OPTIONS)
+    lines = [f'network = "{nc.name}"']
+    for k, v in config.items():
+        if isinstance(v, dict):
+            continue
+        lines.append(f"{k} = {_toml(v)}")
+    for k, v in config.items():
+        if isinstance(v, dict):
+            lines.append(f"[{k}]")
+            lines += [f"{kk} = {_toml(vv)}" for kk, vv in v.items()]
+    cfg.write_text("\n".join(lines) + "\n")
+    return cfg
+
+
+def _toml(v) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, str):
+        return f'"{v}"'
+    return repr(v)
+
+
+BUILDERS = {
+    "meshed": lambda: meshed(3),
+    "meshed7": lambda: meshed(7),
+    "storage": lambda: storage(3),
+    "storage7": lambda: storage(7),
+    "lossy": lambda: lossy(meshed(2)),
+    "committable": lambda: committable(meshed(3)),
+}
+
+
+class Networks:
+    """Builds each test network once and writes it, with a config, as often as asked."""
+
+    def __init__(self, folder: Path):
+        self.folder = Path(folder)
+        self.built: dict[str, pypsa.Network] = {}
+        self.count = 0
+
+    def __call__(self, name: str, **config) -> Path:
+        if name not in self.built:
+            self.built[name] = BUILDERS[name]()
+        self.count += 1
+        return write(self.built[name].copy(), self.folder, f"{name}-{self.count}", **config)
