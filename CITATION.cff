@@ -17,6 +17,14 @@ keywords:
   - Basic Model Interface
   - BMI
   - model coupling
+doi: 10.5281/zenodo.24843256
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.24843256
+    description: "All versions (the concept DOI); cite this one"
+  - type: doi
+    value: 10.5281/zenodo.24843257
+    description: "Version 0.1.0"
 references:
   - type: article
     title: "PyPSA: Python for Power System Analysis"

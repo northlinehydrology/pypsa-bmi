@@ -2,6 +2,7 @@
 
 [![PyPI](https://img.shields.io/pypi/v/pypsa-bmi)](https://pypi.org/project/pypsa-bmi/)
 [![test](https://github.com/northlinehydrology/pypsa-bmi/actions/workflows/test.yml/badge.svg)](https://github.com/northlinehydrology/pypsa-bmi/actions/workflows/test.yml)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24843256.svg)](https://doi.org/10.5281/zenodo.24843256)
 
 A Basic Model Interface ([BMI 2.0](https://bmi.readthedocs.io), CSDMS) for [PyPSA](https://pypsa.org) networks, as a
 rolling-window dispatch component: each `update()` solves the next day (or any window of hours) of a network built
@@ -202,7 +203,8 @@ minimum up time) has no solution, and `update()` says which window.
 
 ## Cite
 
-See [CITATION.cff](CITATION.cff). PyPSA: Brown, Hörsch and Schlachtberger (2018), *PyPSA: Python for Power System
+Cite the DOI for all versions, [10.5281/zenodo.24843256](https://doi.org/10.5281/zenodo.24843256), which always points to the latest
+release; see [CITATION.cff](CITATION.cff). PyPSA: Brown, Hörsch and Schlachtberger (2018), *PyPSA: Python for Power System
 Analysis*, Journal of Open Research Software 6(1), doi:10.5334/jors.188.
 
 ## License
