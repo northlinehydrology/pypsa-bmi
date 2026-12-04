@@ -27,7 +27,7 @@ With these, a driver that steps several models one day at a time, such as
 loads and plant availability, and book its electricity in a ledger that must close. The wrapper knows nothing about
 water.
 
-**Status:** 0.1.0, released 2026-12-04 ([PyPI](https://pypi.org/project/pypsa-bmi/)). It works with PyPSA 1.4.0 and HiGHS
+**Status:** 0.1.1, released 2026-12-04 ([PyPI](https://pypi.org/project/pypsa-bmi/)). It works with PyPSA 1.4.0 and HiGHS
 1.16 ([COMPATIBILITY.md](COMPATIBILITY.md)). CI runs it on Linux, macOS and Windows, with these checks:
 
 - the suite: 35 tests on networks made from PyPSA's own public examples (`ac_dc_meshed`, `storage_hvdc`), with
@@ -207,4 +207,4 @@ Analysis*, Journal of Open Research Software 6(1), doi:10.5334/jors.188.
 
 ## License
 
-MIT ([LICENSE](LICENSE)). PyPSA is MIT-licensed too.
+BSD 3-Clause ([LICENSE](LICENSE)), like the other Basin Ledger packages. PyPSA is MIT-licensed.

@@ -4,11 +4,11 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pypsa-bmi"
-version = "0.1.0"
+version = "0.1.1"
 description = "PyPSA networks through the Basic Model Interface (BMI 2.0), as a rolling-window dispatch component whose energy balance closes"
 readme = "README.md"
 requires-python = ">=3.11"
-license = "MIT"
+license = "BSD-3-Clause"
 license-files = ["LICENSE"]
 authors = [{ name = "Northline Hydrology", email = "info@northlinehydrology.com" }]
 dependencies = ["bmipy>=2.0", "numpy>=1.24", "pandas>=2.0", "pypsa>=1.4,<1.5", "highspy>=1.7"]
