@@ -1,0 +1,87 @@
+# Run the test suite on Linux, macOS and Windows.
+#
+# supported: uv.lock's dependencies (PyPSA 1.4.0, HiGHS through highspy) on every push, pull request and night:
+#   the suite, CSDMS's BMI conformance tests, the example, and the wheel installed alone into a new environment
+#   and run against the whole suite.
+# latest: the newest release of every dependency the package allows, on the oldest and newest supported Python,
+#   nightly and on demand, so an upstream release that breaks the package shows up before users hit it.
+# canary: the newest PyPSA on PyPI even past the package's pin (<1.5), nightly and on demand, as an early warning
+#   that the next PyPSA may change what the wrapper relies on (COMPATIBILITY.md). Not supported; a failure here
+#   doesn't fail the run.
+
+name: test
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "53 7 * * *"          # nightly, 07:53 UTC
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  supported:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    name: PyPSA 1.4.0 on ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: uv run pytest -q
+      - name: CSDMS's BMI conformance tests (bmi-tester), on each test network
+        run: |
+          for n in meshed storage lossy committable; do uv run python tools/bmi_conformance.py "$n"; done
+      - name: The example
+        run: uv run python examples/daily.py
+      - name: The wheel, installed alone and run against the suite
+        run: uv run python tools/check_wheel.py --out wheels
+      - if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: wheel
+          path: wheels/*.whl
+          retention-days: 14
+
+  latest:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15, windows-latest]
+        python: ["3.11", "3.14"]
+    runs-on: ${{ matrix.os }}
+    name: Newest dependencies, Python ${{ matrix.python }} on ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          python: ${{ matrix.python }}
+      - name: The newest release of every dependency, not uv.lock's
+        run: |
+          uv sync --upgrade --python "${{ matrix.python }}"
+          uv pip list
+      - run: uv run --no-sync pytest -q
+
+  canary:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    name: Newest PyPSA, past the pin, on ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: The newest PyPSA on PyPI
+        run: |
+          uv pip install --upgrade pypsa linopy
+          uv run --no-sync python -c "import pypsa, linopy; print('PyPSA', pypsa.__version__, 'linopy', linopy.__version__)"
+      - run: uv run --no-sync pytest -q

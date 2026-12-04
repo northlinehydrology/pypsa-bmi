@@ -1,3 +1,197 @@
 # pypsa-bmi
 
-A Basic Model Interface (BMI 2.0) for PyPSA networks, as a rolling-window dispatch component. Work in progress.
+[![test](https://github.com/northlinehydrology/pypsa-bmi/actions/workflows/test.yml/badge.svg)](https://github.com/northlinehydrology/pypsa-bmi/actions/workflows/test.yml)
+
+A Basic Model Interface ([BMI 2.0](https://bmi.readthedocs.io), CSDMS) for [PyPSA](https://pypsa.org) networks, as a
+rolling-window dispatch component: each `update()` solves the next day (or any window of hours) of a network built
+elsewhere, and keeps it.
+
+**pypsa-bmi is not affiliated with or endorsed by the PyPSA developers.** It is named for PyPSA so that people
+looking for a BMI of it can find it.
+
+PyPSA optimizes a set of hours at once; it doesn't step. The wrapper makes it step:
+
+- **Rolling windows.** Each update solves the window's hours plus a look-ahead (24 and 24 by default), keeps the
+  window and discards the look-ahead. Storage state of charge, and unit status under unit commitment, carry into
+  the next window.
+- **Inputs a coupled model can set.** Load added at a bus (a campus), each generator's available capacity (a
+  derating), each line's capacity, hour by hour.
+- **Nothing hidden.** A load-shedding generator at every bus lets a window that is short of supply solve; the
+  energy it supplies is an output, unserved power, never folded into generation.
+- **A balance that closes.** Every window, generation + unserved = load + losses + storage charging, to solver
+  tolerance, from the outputs alone. Tests hold it.
+
+With these, a driver that steps several models one day at a time, such as
+[Basin Ledger](https://github.com/northlinehydrology/basinledger), can dispatch the grid each day from the day's
+loads and plant availability, and book its electricity in a ledger that must close. The wrapper knows nothing about
+water.
+
+**Status:** 0.1.0, not yet released. It works with PyPSA 1.4.0 and HiGHS 1.16 ([COMPATIBILITY.md](COMPATIBILITY.md)).
+The checks, run locally on macOS (CI on Linux, macOS and Windows is set up and not yet run):
+
+- the suite: 35 tests on networks made from PyPSA's own public examples (`ac_dc_meshed`, `storage_hvdc`), with
+  storage, lossy links, PyPSA's line loss approximation and unit commitment;
+- CSDMS's BMI conformance tests, on each test network;
+- the wheel installed on its own.
+
+[docs/design.md](docs/design.md) has the design, the variable table, the energy balance, and rolling windows
+compared with one full-horizon solve.
+
+## What it shows
+
+From `examples/daily.py`: PyPSA's `storage_hvdc` example tiled to three days, a 120 to 150 MW campus added at bus
+"3", and the largest gas unit derated to 80 % on day 2. Each day's energy, in MWh:
+
+| Day | Generation | Unserved | Load | Losses | Storage charging | Residual | Price at bus 3 (mean, a MWh) |
+|---|---|---|---|---|---|---|---|
+| 1 | 79,713 | 1,135 | 79,445 | 0 | 1,404 | 7e-13 | 3,955 |
+| 2 | 67,902 | 4,477 | 71,811 | 0 | 569 | 2e-12 | 9,349 |
+| 3 | 82,407 | 8,484 | 90,895 | 0 | -4 | -1e-12 | 8,778 |
+
+The example network's capacities are its own optimum for 12 hours, and the tiled days with less wind are short, so
+they shed; in those hours the price is the shedding cost (10,000 a MWh by default). The residual is
+generation + unserved − load − losses − storage charging.
+
+```bash
+uv run python examples/daily.py
+```
+
+## Rolling windows against one solve
+
+Where nothing links one hour to the next, rolling windows give exactly the full-horizon dispatch. Where storage or
+unit commitment does, rolling can't be cheaper, and the look-ahead closes the gap. On the 7-day `storage_hvdc`:
+
+| Look-ahead | Cost against one solve | Unserved energy (MWh), one solve / rolling |
+|---|---|---|
+| none | +175 % | 4,588 / 12,966 |
+| 24 h | +9e-7 | 4,588 / 4,588 |
+| 48 h | exact | 4,588 / 4,588 |
+
+Without look-ahead, each window empties storage by midnight. The full table, and how it compares with what was
+predicted before building, is in [docs/design.md](docs/design.md#rolling-windows-against-one-solve).
+
+## How it works
+
+```mermaid
+flowchart LR
+  subgraph PY["Your Python code"]
+    D["driver: set_value(added load, availability),<br/>update(), get_value(dispatch, unserved, price)"]
+    B["PypsaBmi<br/>(BMI 2.0, bmipy)"]
+    D --> B
+  end
+  subgraph PS["PyPSA 1.4 (in process)"]
+    N["the network, with load shedding<br/>and added load at every bus"]
+    O["n.optimize(snapshots = window + look-ahead)<br/>linopy, HiGHS"]
+  end
+  B -- "the window's p_max_pu, s_max_pu, p_set;<br/>the carried state of charge" --> N
+  N --> O
+  O -- "the kept hours' results" --> B
+```
+
+- **Inputs** are written into the network's own series for the solved hours: availability times the network's
+  `p_max_pu`, line capacity times `s_max_pu`, added load as a load at the bus. The network's own values are kept,
+  so a derating never compounds.
+- **The look-ahead** sees the network's own load and renewables exactly, and the inputs repeated (or not; see
+  Config).
+- **Carry-over.** The next window starts from the last kept hour's state of charge, after that hour's standing loss
+  (PyPSA's own rolling horizon skips it; see docs/design.md). PyPSA reads unit status and dispatch for minimum up
+  and down times and ramp limits from the hours already solved.
+
+## Install
+
+Not yet on PyPI. From a source checkout, with [uv](https://docs.astral.sh/uv/):
+
+```bash
+git clone https://github.com/northlinehydrology/pypsa-bmi && cd pypsa-bmi
+uv sync
+uv run pytest                                  # the suite, about two minutes
+uv run python tools/bmi_conformance.py         # CSDMS's BMI conformance tests
+uv run python tools/check_wheel.py             # the wheel, installed alone, against the suite
+uv run python tools/rolling_vs_full.py         # the rolling-window table
+```
+
+It needs Python 3.11 or later. PyPSA, linopy and HiGHS (highspy) come as wheels for Linux, macOS and Windows. The
+tests download PyPSA's example networks once, to PyPSA's cache.
+
+## Using it
+
+The network is a PyPSA netCDF file with fixed capacities and hourly snapshots, built elsewhere (for a basin study,
+with PyPSA-USA's workflow). The config is a TOML file, or the network file alone with every default:
+
+```toml
+network = "basin.nc"
+window_hours = 24               # kept per update
+lookahead_hours = 24            # solved and discarded
+solver = "highs"
+load_shedding_cost = 10000.0    # in the network's currency per MWh
+currency = "USD"                # for the units of the bus price
+lookahead_inputs = "repeat"     # or "network": no added load, the network's own availability
+transmission_losses = 0         # PyPSA's line loss approximation (tangents); 0 is lossless
+linearized_unit_commitment = false
+
+[solver_options]
+threads = 1
+```
+
+```python
+import numpy as np
+from pypsa_bmi import PypsaBmi
+
+m = PypsaBmi()
+m.initialize("grid.toml")
+W = int(m.get_time_step())                          # 24 h
+bus = m.get_object_index("bus", "Bus 12")
+added = np.zeros((len(m.ids["bus"]), W))
+while m.get_current_time() < m.get_end_time():
+    added[bus] = campus_mw_by_hour()                # the day's 24 hourly values, MW
+    m.set_value("bus_electric_load__added_power", added)
+    m.update()                                      # solve the day (+ look-ahead), keep the day
+    unserved = m.get_value_ptr("bus__unserved_power").reshape(-1, W)
+    print(m.windows[-1])                            # the day's balance, MWh, with its residual
+m.finalize()
+```
+
+Window arrays are entity x hour, flattened row by row (all hours of the first entity, then the next). Inputs hold
+until set again; outputs are the window just solved, and NaN before the first.
+
+## Variables
+
+| Variable | Direction | Units | Shape |
+|---|---|---|---|
+| `bus_electric_load__added_power` | in | MW | bus x hour |
+| `generator__available_capacity_fraction` | in | 1 | generator x hour: multiplies `p_max_pu` |
+| `line__capacity_fraction` | in | 1 | line x hour: multiplies `s_max_pu` |
+| `generator__electric_power` | out | MW | generator x hour |
+| `bus__unserved_power` | out | MW | bus x hour |
+| `bus_electric_load__power` | out | MW | bus x hour: the network's own load and the added |
+| `bus__marginal_price` | out | currency MWh-1 | bus x hour (NaN under unit commitment) |
+| `line__active_power_flow`, `link__active_power_flow` | out | MW | line or link x hour |
+| `storage__electric_power` | out | MW | storage x hour, positive discharging |
+| `storage__state_of_charge` | out | MWh | storage x hour |
+| `network__transmission_power_loss` | out | MW | 1 x hour |
+| `bus__nominal_voltage`, `generator__nominal_power`, `line__nominal_apparent_power`, `link__nominal_power`, `storage__nominal_power`, `storage__energy_capacity` | out | kV, MW, MVA, MW, MW, MWh | points |
+
+Each kind of object (bus, generator, line, link, storage) has a window grid (uniform rectilinear, objects x hours)
+and a points grid with each object's coordinates: buses where the network puts them, generators and storage at
+their bus, lines and links at the midpoint of their buses. The wrapper's own load-shedding generators are not in
+the generator grids. More in [docs/design.md](docs/design.md#variables).
+
+## What it refuses
+
+A network it can't dispatch faithfully in rolling windows raises at `initialize`, with every reason:
+extendable capacities, global constraints (a CO2 cap over the horizon), cyclic storage, links that run both ways
+with efficiency below 1 (they make energy running backwards), Stores, snapshots that aren't hourly with weight 1,
+and a horizon that isn't a whole number of windows. `check_network(n, window_hours)` lists them without raising.
+The study that builds the network settles each one.
+
+Load shedding covers too little supply, not too much: a window where units must run above the load (minimum load,
+minimum up time) has no solution, and `update()` says which window.
+
+## Cite
+
+See [CITATION.cff](CITATION.cff). PyPSA: Brown, Hörsch and Schlachtberger (2018), *PyPSA: Python for Power System
+Analysis*, Journal of Open Research Software 6(1), doi:10.5334/jors.188.
+
+## License
+
+MIT ([LICENSE](LICENSE)). PyPSA is MIT-licensed too.
