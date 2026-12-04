@@ -8,4 +8,4 @@ from .config import Config
 from .network import check_network
 
 __all__ = ["PypsaBmi", "Config", "check_network"]
-__version__ = "0.1.0"
+__version__ = "0.1.1"

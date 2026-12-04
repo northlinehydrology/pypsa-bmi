@@ -6,9 +6,9 @@ authors:
   - family-names: Sommerlot
     given-names: Andrew
     affiliation: Northline Hydrology
-version: 0.1.0
+version: 0.1.1
 date-released: 2026-12-04
-license: MIT
+license: BSD-3-Clause
 repository-code: "https://github.com/northlinehydrology/pypsa-bmi"
 keywords:
   - power systems
