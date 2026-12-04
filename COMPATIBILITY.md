@@ -15,7 +15,7 @@ done and the full suite passes on it. `pyproject.toml` pins the supported range.
 
 | PyPSA | linopy | HiGHS (highspy) | Status | Tested on |
 |---|---|---|---|---|
-| 1.4.0 | 0.10.1 | 1.16.1 | **Supported** | Locally: macOS 14 arm64, Python 3.13. CI (not yet run): Ubuntu, macOS 15 and Windows from uv.lock; nightly on Python 3.11 and 3.14 with the newest dependencies |
+| 1.4.0 | 0.10.1 | 1.16.1 | **Supported** | CI on every push: Ubuntu, macOS 15 (Apple silicon) and Windows, Python from uv.lock; nightly on Python 3.11 and 3.14 with the newest dependencies. Locally: macOS 14 arm64, Python 3.13 |
 | newer | | | Watched: the newest release on PyPI is tested nightly past the pin, as an early warning. Not supported until read and added here | nightly canary |
 | 1.3 and earlier | | | Not supported: not read | — |
 

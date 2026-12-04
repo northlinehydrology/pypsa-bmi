@@ -1,5 +1,6 @@
 # pypsa-bmi
 
+[![PyPI](https://img.shields.io/pypi/v/pypsa-bmi)](https://pypi.org/project/pypsa-bmi/)
 [![test](https://github.com/northlinehydrology/pypsa-bmi/actions/workflows/test.yml/badge.svg)](https://github.com/northlinehydrology/pypsa-bmi/actions/workflows/test.yml)
 
 A Basic Model Interface ([BMI 2.0](https://bmi.readthedocs.io), CSDMS) for [PyPSA](https://pypsa.org) networks, as a
@@ -26,8 +27,8 @@ With these, a driver that steps several models one day at a time, such as
 loads and plant availability, and book its electricity in a ledger that must close. The wrapper knows nothing about
 water.
 
-**Status:** 0.1.0, not yet released. It works with PyPSA 1.4.0 and HiGHS 1.16 ([COMPATIBILITY.md](COMPATIBILITY.md)).
-The checks, run locally on macOS (CI on Linux, macOS and Windows is set up and not yet run):
+**Status:** 0.1.0, released 2026-12-04 ([PyPI](https://pypi.org/project/pypsa-bmi/)). It works with PyPSA 1.4.0 and HiGHS
+1.16 ([COMPATIBILITY.md](COMPATIBILITY.md)). CI runs it on Linux, macOS and Windows, with these checks:
 
 - the suite: 35 tests on networks made from PyPSA's own public examples (`ac_dc_meshed`, `storage_hvdc`), with
   storage, lossy links, PyPSA's line loss approximation and unit commitment;
@@ -99,7 +100,20 @@ flowchart LR
 
 ## Install
 
-Not yet on PyPI. From a source checkout, with [uv](https://docs.astral.sh/uv/):
+```bash
+pip install pypsa-bmi            # or: uv add pypsa-bmi
+```
+
+It needs Python 3.11 or later. PyPSA, linopy and HiGHS (highspy) come as wheels for Linux, macOS and Windows. The
+development version comes from GitHub:
+
+```bash
+pip install "pypsa-bmi @ git+https://github.com/northlinehydrology/pypsa-bmi"
+```
+
+### From a source checkout
+
+For development and the tests, with [uv](https://docs.astral.sh/uv/):
 
 ```bash
 git clone https://github.com/northlinehydrology/pypsa-bmi && cd pypsa-bmi
@@ -110,8 +124,7 @@ uv run python tools/check_wheel.py             # the wheel, installed alone, aga
 uv run python tools/rolling_vs_full.py         # the rolling-window table
 ```
 
-It needs Python 3.11 or later. PyPSA, linopy and HiGHS (highspy) come as wheels for Linux, macOS and Windows. The
-tests download PyPSA's example networks once, to PyPSA's cache.
+The tests download PyPSA's example networks once, to PyPSA's cache.
 
 ## Using it
 
