@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `get_state()` and `set_state(text)`: the wrapper's state as one string (JSON, its float arrays to the bit), for
+  restarts. It holds the window count, the hours before the next window that PyPSA reads (storage state of charge,
+  unit status and dispatch, as many hours as the longest minimum up or down time) and the BMI variables as they
+  stand, with a fingerprint of the network and config that refuses a state of another. A restored wrapper solves the
+  next windows as the unbroken one does (`tests/test_state.py`, with storage and unit commitment, and negative
+  controls: the storage emptied, the units off). Additive: nothing else changes.
+
 ## 0.1.1 (2026-12-04)
 
 - License changed from MIT to BSD 3-Clause, to match the other Basin Ledger packages. No code changes.

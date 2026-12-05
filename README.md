@@ -98,6 +98,12 @@ flowchart LR
 - **Carry-over.** The next window starts from the last kept hour's state of charge, after that hour's standing loss
   (PyPSA's own rolling horizon skips it; see docs/design.md). PyPSA reads unit status and dispatch for minimum up
   and down times and ramp limits from the hours already solved.
+- **Restarts.** `get_state()` returns everything the next window depends on as one string (JSON): the window count,
+  the hours before the next window that PyPSA reads (storage state of charge, unit status and dispatch, as many hours
+  as the longest minimum up or down time) and the variables as they stand. `set_state(text)`, on a wrapper just
+  initialized on the same network and config, carries on from there: the next windows solve as the unbroken run's,
+  to solver tolerance. A state of another network or config is refused. After the CSDMS proposal for BMI's
+  get_state and set_state (bmi PR #112).
 
 ## Install
 
