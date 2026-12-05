@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.2 (2026-12-05)
 
 - `get_state()` and `set_state(text)`: the wrapper's state as one string (JSON, its float arrays to the bit), for
   restarts. It holds the window count, the hours before the next window that PyPSA reads (storage state of charge,
