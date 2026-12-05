@@ -230,6 +230,26 @@ Storage across windows). The storage balance test found it.
 For a study: 24 h of look-ahead is enough on these networks, but storage with more hours than the look-ahead, or
 long calm spells, need more. Compare the study's own network both ways before trusting a look-ahead.
 
+## Restarts: get_state and set_state (Dec 5, 2026)
+
+A driver that saves and restarts a coupled run (Basin Ledger) needs the wrapper's state without reaching into it.
+`get_state()` returns one string, after the CSDMS proposal for BMI's get_state/set_state (bmi PR #112): JSON, its
+float arrays as their bytes (base64), so it loads to the bit (`state.py`). It holds:
+
+- the window count;
+- for the hours before the next window that PyPSA reads, the network's own results there: each storage unit's state
+  of charge (the next window starts from the last hour's), each generator's and link's commitment status and
+  dispatch (minimum up and down times, ramp limits), over the longest minimum up or down time plus one hour;
+- every BMI variable as it stands (inputs hold until set again; outputs are the last window's);
+- a fingerprint of the network's objects and snapshots and the config's dispatch settings.
+
+`set_state(text)` on a wrapper just initialized on the same network and config writes those hours into the network
+(the rest of the results as zeros, which no window reads), sets the variables and the window count, and refuses a
+state whose fingerprint differs. The next windows then solve the same problem as the unbroken run's: the tests
+hold the dispatch, state of charge and unserved power to solver tolerance with storage (`storage_hvdc`) and with
+unit commitment, and show the state matters (the storage emptied, or the units off, give other windows). The
+windows' balance records (`windows`, `balance`, `storage_balance`) start again empty.
+
 ## Limits in 0.1
 
 - Stores, processes, global constraints, multi-period and stochastic networks are refused.

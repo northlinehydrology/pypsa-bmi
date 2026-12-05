@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,6 +12,7 @@ import pandas as pd
 import pypsa
 from bmipy import Bmi
 
+from . import state as ST
 from .config import Config
 from .network import bus_xy, check_network, point_xy
 
@@ -395,6 +397,51 @@ class PypsaBmi(Bmi):
         self._check_open()
         W = self.cfg.window_hours
         return self._sns[self._k * W:(self._k + 1) * W]
+
+    # ----------------------------------------------------------------- state (restarts)
+    def get_state(self) -> str:
+        """Everything the next window depends on, as one string (JSON; ``state.py``): the window count, the hours
+        before the next window that PyPSA reads (storage state of charge, unit status and dispatch) and the BMI
+        variables as they stand. ``set_state`` on a wrapper initialized the same way carries on from here."""
+        self._check_open()
+        n = self._n
+        s = self._k * self.cfg.window_hours
+        h = min(ST.history_hours(n), s)
+        hours = {}
+        for comp, attr in ST.RESULTS:
+            df = n.components[comp].dynamic[attr]
+            if df.empty or not h:
+                continue
+            hours[f"{comp}.{attr}"] = {"columns": [str(c) for c in df.columns],
+                                       "values": ST.pack(df.iloc[s - h:s].to_numpy(float))}
+        return json.dumps({"format": ST.FORMAT, "version": ST.VERSION, "fingerprint": ST.fingerprint(n, self.cfg),
+                           "windows": self._k, "history": h, "hours": hours,
+                           "variables": {k: ST.pack(v.data) for k, v in self._vars.items()}})
+
+    def set_state(self, text: str) -> None:
+        """Carry on from a state ``get_state`` gave, on a wrapper just initialized on the same network and config.
+        Refused, saying why, if the state is another network's or config's."""
+        self._check_open()
+        x = json.loads(text)
+        if x.get("format") != ST.FORMAT or x.get("version") != ST.VERSION:
+            raise ValueError(f"not a {ST.FORMAT} (version {ST.VERSION}): {x.get('format')!r} {x.get('version')!r}")
+        n = self._n
+        if x["fingerprint"] != ST.fingerprint(n, self.cfg):
+            raise ValueError("the state is of another network or config (its objects, snapshots or dispatch "
+                             "settings differ)")
+        k, h = int(x["windows"]), int(x["history"])
+        s = k * self.cfg.window_hours
+        if s > self._T or h > s:
+            raise ValueError(f"the state's {k} windows don't fit this network's {self._T} hours")
+        for key, part in x["hours"].items():
+            comp, attr = key.split(".")
+            frame = pd.DataFrame(0.0, index=n.snapshots, columns=pd.Index(part["columns"], name="name"))
+            frame.iloc[s - h:s] = ST.unpack(part["values"])
+            n.components[comp].dynamic[attr] = frame
+        for name, v in x["variables"].items():
+            self._vars[name].data[...] = ST.unpack(v)
+        self._k = k
+        self.windows, self.balance, self.storage_balance = [], {}, {}
 
     def finalize(self) -> None:
         self._n = None
