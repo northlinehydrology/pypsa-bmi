@@ -1,0 +1,59 @@
+# Each night, what a push can't show: whether the world has changed under the package.
+#
+# locked: test.yml again, every job of it, on uv.lock's dependencies (PyPSA 1.4.0) with no push, so a change in
+#   GitHub's runners shows up.
+# latest: the newest release of every dependency the package allows, on the oldest and newest supported Python, so
+#   an upstream release that breaks the package shows up before users hit it.
+# canary: the newest PyPSA on PyPI even past the package's pin (<1.5), as an early warning that the next PyPSA may
+#   change what the wrapper relies on (COMPATIBILITY.md). Not supported; a failure here doesn't fail the run.
+
+name: nightly
+
+on:
+  schedule:
+    - cron: "53 7 * * *"          # 07:53 UTC
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  locked:
+    uses: ./.github/workflows/test.yml
+
+  latest:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15, windows-latest]
+        python: ["3.11", "3.14"]
+    runs-on: ${{ matrix.os }}
+    name: Newest dependencies, Python ${{ matrix.python }} on ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          python: ${{ matrix.python }}
+      - name: The newest release of every dependency, not uv.lock's
+        run: |
+          uv sync --upgrade --python "${{ matrix.python }}"
+          uv pip list
+      - run: uv run --no-sync pytest -q
+
+  canary:
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    name: Newest PyPSA, past the pin, on ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: The newest PyPSA on PyPI
+        run: |
+          uv pip install --upgrade pypsa linopy
+          uv run --no-sync python -c "import pypsa, linopy; print('PyPSA', pypsa.__version__, 'linopy', linopy.__version__)"
+      - run: uv run --no-sync pytest -q
