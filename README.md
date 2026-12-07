@@ -2,6 +2,7 @@
 
 [![PyPI](https://img.shields.io/pypi/v/pypsa-bmi)](https://pypi.org/project/pypsa-bmi/)
 [![test](https://github.com/northlinehydrology/pypsa-bmi/actions/workflows/test.yml/badge.svg)](https://github.com/northlinehydrology/pypsa-bmi/actions/workflows/test.yml)
+[![nightly](https://github.com/northlinehydrology/pypsa-bmi/actions/workflows/nightly.yml/badge.svg)](https://github.com/northlinehydrology/pypsa-bmi/actions/workflows/nightly.yml)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24843256.svg)](https://doi.org/10.5281/zenodo.24843256)
 
 A Basic Model Interface ([BMI 2.0](https://bmi.readthedocs.io), CSDMS) for [PyPSA](https://pypsa.org) networks, as a
