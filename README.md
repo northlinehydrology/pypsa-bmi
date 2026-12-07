@@ -215,4 +215,5 @@ Analysis*, Journal of Open Research Software 6(1), doi:10.5334/jors.188.
 
 ## License
 
-BSD 3-Clause ([LICENSE](LICENSE)), like the other Basin Ledger packages. PyPSA is MIT-licensed.
+pypsa-bmi is BSD 3-Clause ([LICENSE](LICENSE)), like the other Basin Ledger packages. PyPSA, which it depends on and does not
+include, has its own license (MIT).
