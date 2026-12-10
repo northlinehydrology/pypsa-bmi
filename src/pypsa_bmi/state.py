@@ -6,7 +6,8 @@ to the bit.
 
 What a window depends on from the windows before it is the network's own result for the hours just before it:
 
-- each storage unit's state of charge at the last hour solved (the next window starts from it);
+- each storage unit's state of charge and each store's energy at the last hour solved (the next window starts
+  from them);
 - each committable generator's and link's status, and every generator's and link's dispatch, over as many hours as
   the longest minimum up or down time (PyPSA reads them for minimum up and down times and ramp limits);
 
@@ -27,7 +28,7 @@ FORMAT = "pypsa-bmi state"
 VERSION = 1
 # (component, attribute) of the results PyPSA reads from the hours before a window
 RESULTS = (("Generator", "p"), ("Generator", "status"), ("Link", "p0"), ("Link", "status"),
-           ("StorageUnit", "state_of_charge"))
+           ("StorageUnit", "state_of_charge"), ("Store", "e"))
 
 
 def pack(a: np.ndarray) -> dict:
@@ -53,10 +54,13 @@ def history_hours(n) -> int:
 
 def fingerprint(n, cfg) -> str:
     """The network's objects and snapshots and the config's dispatch settings, hashed."""
+    objects = {c: [str(x) for x in n.components[c].static.index]
+               for c in ("Bus", "Generator", "Line", "Link", "StorageUnit", "Load")}
+    if not n.stores.empty:       # only where there are stores, so 0.1's states of a network without them still load
+        objects["Store"] = [str(x) for x in n.stores.index]
     parts = {
         "snapshots": [str(n.snapshots[0]), len(n.snapshots)],
-        "objects": {c: [str(x) for x in n.components[c].static.index]
-                    for c in ("Bus", "Generator", "Line", "Link", "StorageUnit", "Load")},
+        "objects": objects,
         "config": [cfg.window_hours, cfg.lookahead_hours, cfg.solver, cfg.load_shedding_cost, cfg.lookahead_inputs,
                    cfg.transmission_losses, cfg.linearized_unit_commitment],
     }

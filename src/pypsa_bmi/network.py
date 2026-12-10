@@ -6,13 +6,13 @@ import numpy as np
 import pandas as pd
 import pypsa
 
-# Components that may hold objects. Everything else (Store, Process, GlobalConstraint, ...) is refused in 0.1.
+# Components that may hold objects. Everything else (Process, GlobalConstraint, ...) is refused.
 SUPPORTED = {"Bus", "Carrier", "Generator", "Load", "Line", "LineType", "Transformer", "TransformerType", "Link",
-             "StorageUnit", "ShuntImpedance", "Shape", "SubNetwork"}
+             "StorageUnit", "Store", "ShuntImpedance", "Shape", "SubNetwork"}
 
 EXTENDABLE = (("Generator", "p_nom_extendable"), ("Line", "s_nom_extendable"),
               ("Transformer", "s_nom_extendable"), ("Link", "p_nom_extendable"),
-              ("StorageUnit", "p_nom_extendable"))
+              ("StorageUnit", "p_nom_extendable"), ("Store", "e_nom_extendable"))
 
 
 def check_network(n: pypsa.Network, window_hours: int) -> list[str]:
@@ -37,6 +37,11 @@ def check_network(n: pypsa.Network, window_hours: int) -> list[str]:
     if not su.empty and su.cyclic_state_of_charge.any():
         problems.append("cyclic storage would cycle within each window: "
                         f"{list(su.index[su.cyclic_state_of_charge][:5])}")
+    st = n.stores
+    if not st.empty:
+        cyc = st.index[st.e_cyclic | st.get("e_cyclic_per_period", False)]
+        if len(cyc):
+            problems.append(f"cyclic stores would cycle within each window: {list(cyc[:5])}")
     if not n.links.empty:
         # p1 = -efficiency * p0 at every hour, so a link running backwards (p0 < 0) with efficiency < 1 puts out
         # more than it takes in: energy from nothing, which the balance would book as a negative loss.
