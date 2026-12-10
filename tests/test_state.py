@@ -11,7 +11,8 @@ import pytest
 from pypsa_bmi import PypsaBmi
 from pypsa_bmi import state as ST
 
-OUTS = ("generator__electric_power", "storage__state_of_charge", "storage__electric_power", "bus__unserved_power")
+OUTS = ("generator__electric_power", "storage__state_of_charge", "storage__electric_power", "bus__unserved_power",
+        "store__energy", "link__active_power_flow")
 
 
 def windows(m: PypsaBmi, k: int) -> dict[str, list[np.ndarray]]:

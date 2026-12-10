@@ -29,7 +29,7 @@ jobs:
       - run: uv run pytest -q
       - name: CSDMS's BMI conformance tests (bmi-tester), on each test network
         run: |
-          for n in meshed storage lossy committable; do uv run python tools/bmi_conformance.py "$n"; done
+          for n in meshed storage lossy committable gas; do uv run python tools/bmi_conformance.py "$n"; done
       - name: The example
         run: uv run python examples/daily.py
       - name: The wheel, installed alone and run against the suite

@@ -24,7 +24,25 @@ ADDED_SUFFIX = " added load"
 
 # Object kinds: (kind, PyPSA component). "network" is the whole network, one object.
 KINDS = (("bus", "Bus"), ("generator", "Generator"), ("line", "Line"), ("link", "Link"),
-         ("storage", "StorageUnit"), ("network", None))
+         ("storage", "StorageUnit"), ("store", "Store"), ("network", None))
+
+
+def link_ports(n: pypsa.Network) -> list[int]:
+    """The link ports in use besides bus0: 1, and 2, 3, ... where some link names a bus there (a multi-port link,
+    such as a gas plant that also sends its CO2 to a CO2 bus)."""
+    ports = [1]
+    k = 2
+    while f"bus{k}" in n.links:
+        if (n.links[f"bus{k}"].fillna("") != "").any():
+            ports.append(k)
+        k += 1
+    return ports
+
+
+def bus_carrier(n: pypsa.Network) -> pd.Series:
+    """Each bus's carrier (PyPSA's default, AC, where none is given)."""
+    c = n.buses.carrier.fillna("").astype(str)
+    return c.where(c != "", "AC")
 
 
 @dataclass
@@ -93,6 +111,7 @@ class PypsaBmi(Bmi):
             "line": list(n.lines.index),
             "link": list(n.links.index),
             "storage": list(n.storage_units.index),
+            "store": list(n.stores.index),
             "network": ["network"],
         }
         buses = self.ids["bus"]
@@ -107,6 +126,11 @@ class PypsaBmi(Bmi):
         self._pmaxpu0 = n.get_switchable_as_dense("Generator", "p_max_pu")[gens].to_numpy(float)
         lines = self.ids["line"]
         self._smaxpu0 = n.get_switchable_as_dense("Line", "s_max_pu")[lines].to_numpy(float) if lines else None
+        links = self.ids["link"]
+        self._ports = link_ports(n) if links else []
+        if links:
+            self._lpmax0 = n.get_switchable_as_dense("Link", "p_max_pu")[links].to_numpy(float)
+            self._lpmin0 = n.get_switchable_as_dense("Link", "p_min_pu")[links].to_numpy(float)
         # The network's own load at each bus (MW, T x bus).
         own = n.get_switchable_as_dense("Load", "p_set")
         self._load_by_bus = self._by_bus(n.loads.bus)
@@ -125,6 +149,9 @@ class PypsaBmi(Bmi):
         n.generators_t.p_max_pu = pmax
         if lines:
             n.lines_t.s_max_pu = pd.DataFrame(self._smaxpu0.copy(), index=self._sns, columns=lines)
+        if links:
+            n.links_t.p_max_pu = pd.DataFrame(self._lpmax0.copy(), index=self._sns, columns=links)
+            n.links_t.p_min_pu = pd.DataFrame(self._lpmin0.copy(), index=self._sns, columns=links)
         self._loads_after = list(n.loads.index)  # the network's own loads and the added ones
         self._load_by_bus_all = self._by_bus(n.loads.bus)
 
@@ -138,14 +165,18 @@ class PypsaBmi(Bmi):
             ("bus_electric_load__added_power", "bus", True, "MW", "in", arr("bus", 0.0)),
             ("generator__available_capacity_fraction", "generator", True, "1", "in", arr("generator", 1.0)),
             ("line__capacity_fraction", "line", True, "1", "in", arr("line", 1.0)),
+            ("link__capacity_fraction", "link", True, "1", "in", arr("link", 1.0)),
             ("generator__electric_power", "generator", True, "MW", "out", arr("generator")),
             ("bus__unserved_power", "bus", True, "MW", "out", arr("bus")),
             ("bus_electric_load__power", "bus", True, "MW", "out", arr("bus")),
             ("bus__marginal_price", "bus", True, cur, "out", arr("bus")),
             ("line__active_power_flow", "line", True, "MW", "out", arr("line")),
             ("link__active_power_flow", "link", True, "MW", "out", arr("link")),
+            *((f"link_bus{k}__active_power_flow", "link", True, "MW", "out", arr("link")) for k in self._ports),
             ("storage__electric_power", "storage", True, "MW", "out", arr("storage")),
             ("storage__state_of_charge", "storage", True, "MWh", "out", arr("storage")),
+            ("store__power", "store", True, "MW", "out", arr("store")),
+            ("store__energy", "store", True, "MWh", "out", arr("store")),
             ("network__transmission_power_loss", "network", True, "MW", "out", arr("network")),
             ("bus__nominal_voltage", "bus", False, "kV", "out", n.buses.v_nom.to_numpy(float).copy()),
             ("generator__nominal_power", "generator", False, "MW", "out",
@@ -157,6 +188,7 @@ class PypsaBmi(Bmi):
              n.storage_units.p_nom.to_numpy(float).copy()),
             ("storage__energy_capacity", "storage", False, "MWh", "out",
              (n.storage_units.p_nom * n.storage_units.max_hours).to_numpy(float).copy()),
+            ("store__energy_capacity", "store", False, "MWh", "out", n.stores.e_nom.to_numpy(float).copy()),
         ]
         # Kinds with no objects get no grids and no variables.
         self._vars = {s[0]: _Var(*s) for s in specs if self.ids[s[1]]}
@@ -177,6 +209,10 @@ class PypsaBmi(Bmi):
         self.windows: list[dict[str, float]] = []      # each window's energy balance, MWh
         self.balance: dict[str, np.ndarray] = {}       # the last window's, MW by hour
         self.storage_balance: dict[str, np.ndarray] = {}  # the last window's, MWh by storage unit
+        self.store_balance: dict[str, np.ndarray] = {}    # the last window's, MWh by store
+        self.carrier_balance: dict[str, dict[str, np.ndarray]] = {}  # the last window's, by bus carrier, MW by hour
+        self.carrier_windows: list[dict] = []             # each window's, by bus carrier, MWh
+        self._carrier = bus_carrier(n).reindex(buses).to_numpy()
 
     def _by_bus(self, bus_of: pd.Series) -> np.ndarray:
         """Matrix (objects x buses) summing objects at each bus."""
@@ -218,7 +254,9 @@ class PypsaBmi(Bmi):
         avail = over("generator__available_capacity_fraction", 1.0)
         added = over("bus_electric_load__added_power", 0.0)
         linef = over("line__capacity_fraction", 1.0)
-        for name, a in (("generator__available_capacity_fraction", avail), ("line__capacity_fraction", linef)):
+        linkf = over("link__capacity_fraction", 1.0)
+        for name, a in (("generator__available_capacity_fraction", avail), ("line__capacity_fraction", linef),
+                        ("link__capacity_fraction", linkf)):
             if a is not None and (~np.isfinite(a) | (a < 0)).any():
                 raise ValueError(f"{name} must be finite and >= 0")
         if not np.isfinite(added).all():
@@ -230,6 +268,9 @@ class PypsaBmi(Bmi):
             pmax.iloc[s:e, pmax.columns.get_indexer(gens)] = self._pmaxpu0[s:e] * avail.T
         if linef is not None:
             n.lines_t.s_max_pu.iloc[s:e] = self._smaxpu0[s:e] * linef.T
+        if linkf is not None:   # both bounds, so a link that is out can't run either way (or at its minimum)
+            n.links_t.p_max_pu.iloc[s:e] = self._lpmax0[s:e] * linkf.T
+            n.links_t.p_min_pu.iloc[s:e] = self._lpmin0[s:e] * linkf.T
         n.loads_t.p_set.iloc[s:e, n.loads_t.p_set.columns.get_indexer(self._added)] = added.T
 
         # Load shedding: at most the bus's load in each hour.
@@ -254,6 +295,17 @@ class PypsaBmi(Bmi):
                 n.storage_units.loc[su, "state_of_charge_initial"] = soc0 * (1.0 - sl.to_numpy(float)[0])
             else:
                 soc0 = n.storage_units.loc[su, "state_of_charge_initial"].to_numpy(float)
+        # Stores the same way: PyPSA's first hour is e = e_initial - p, with no standing loss on e_initial
+        # (define_store_constraints), so the carried energy goes in after the hour's loss.
+        st = self.ids["store"]
+        e0 = None
+        if st:
+            if s:
+                e0 = n.stores_t.e.loc[self._sns[s - 1], st].to_numpy(float)
+                sl = n.get_switchable_as_dense("Store", "standing_loss", self._sns[s:s + 1])[st]
+                n.stores.loc[st, "e_initial"] = e0 * (1.0 - sl.to_numpy(float)[0])
+            else:
+                e0 = n.stores.loc[st, "e_initial"].to_numpy(float)
 
         kwargs = {}
         if cfg.transmission_losses:
@@ -266,10 +318,10 @@ class PypsaBmi(Bmi):
         if status != "ok":
             raise RuntimeError(f"window {self._k} ({sns[0]} to {sns[-1]}) didn't solve: {status}, {condition}")
 
-        self._read(s, s + W, soc0 if su else None)
+        self._read(s, s + W, soc0 if su else None, e0)
         self._k += 1
 
-    def _read(self, s: int, e: int, soc0) -> None:
+    def _read(self, s: int, e: int, soc0, e0=None) -> None:
         n, v = self._n, self._vars
         kept = self._sns[s:e]
 
@@ -292,6 +344,12 @@ class PypsaBmi(Bmi):
             v["line__active_power_flow"].data[:] = take(n.lines_t.p0, self.ids["line"])
         if self.ids["link"]:
             v["link__active_power_flow"].data[:] = take(n.links_t.p0, self.ids["link"])
+            for k in self._ports:
+                v[f"link_bus{k}__active_power_flow"].data[:] = np.nan_to_num(take(n.links_t[f"p{k}"], self.ids["link"]))
+        st = self.ids["store"]
+        if st:
+            v["store__power"].data[:] = take(n.stores_t.p, st)
+            v["store__energy"].data[:] = take(n.stores_t.e, st)
         su = self.ids["storage"]
         if su:
             v["storage__electric_power"].data[:] = take(n.storage_units_t.p, su)
@@ -319,11 +377,94 @@ class PypsaBmi(Bmi):
         charging = -take(n.storage_units_t.p, su).sum(axis=0) if su else np.zeros(len(kept))
         b = {"generation": gen, "unserved": shed.sum(axis=0), "load": lp.sum(axis=0), "losses": loss,
              "storage_charging": charging}
-        b["residual"] = b["generation"] + b["unserved"] - b["load"] - b["losses"] - b["storage_charging"]
+        if st:
+            b["store_charging"] = -take(n.stores_t.p, st).sum(axis=0)
+        b["residual"] = (b["generation"] + b["unserved"] - b["load"] - b["losses"] - b["storage_charging"]
+                         - b.get("store_charging", 0.0))
         self.balance = b
         self.windows.append({"window": self._k, "start_hour": s, **{k: float(x.sum()) for k, x in b.items()}})
         if su:
             self.storage_balance = self._storage_balance(kept, su, soc0)
+        if st:
+            self.store_balance = self._store_balance(kept, st, e0)
+        self.carrier_balance = self._carrier_balance(kept)
+        self.carrier_windows.append({"window": self._k, "start_hour": s,
+                                     **{c: {k: float(x.sum()) for k, x in b.items()}
+                                        for c, b in self.carrier_balance.items()}})
+
+    def _carrier_balance(self, kept) -> dict[str, dict[str, np.ndarray]]:
+        """The window's energy balance at the buses of each carrier, MW by hour (each carrier in its own units:
+        MW of electricity at AC buses, MW of gas at gas buses, t/h of CO2 at a CO2 bus):
+
+            generation + unserved + storage + stores + links = load + line losses
+
+        ``links`` is what links put into the carrier's buses, less what they take out: a gas plant takes from gas
+        and puts into AC (and CO2), a pipeline takes in more than it puts out at its own carrier's buses. Lines and
+        transformers join buses of one carrier, so their losses stay in it."""
+        n = self._n
+        buses = self.ids["bus"]
+        pos = pd.Index(buses)
+        H = len(kept)
+
+        def take(df, cols):
+            return np.nan_to_num(df.reindex(index=kept, columns=cols).to_numpy(float))   # hours x objects
+
+        def at(values, bus_of):       # hours x objects -> hours x buses
+            out = np.zeros((H, len(buses)))
+            np.add.at(out.T, pos.get_indexer(bus_of), values.T)
+            return out
+
+        terms = {}
+        g = n.generators
+        own = [x for x in g.index if x not in set(self._shed)]
+        terms["generation"] = at(take(n.generators_t.p, own) * g.loc[own, "sign"].to_numpy(float), g.loc[own, "bus"])
+        terms["unserved"] = at(take(n.generators_t.p, self._shed), g.loc[self._shed, "bus"])
+        terms["load"] = at(take(n.loads_t.p, self._loads_after), n.loads.loc[self._loads_after, "bus"])
+        su, st = self.ids["storage"], self.ids["store"]
+        terms["storage"] = at(take(n.storage_units_t.p, su), n.storage_units.loc[su, "bus"]) if su else 0.0
+        terms["stores"] = at(take(n.stores_t.p, st), n.stores.loc[st, "bus"]) if st else 0.0
+        lines = np.zeros((H, len(buses)))
+        for comp in ("Line", "Transformer"):
+            names = list(n.components[comp].static.index)
+            if names:
+                for k in (0, 1):
+                    lines -= at(take(n.components[comp].dynamic[f"p{k}"], names),
+                                n.components[comp].static.loc[names, f"bus{k}"])
+        terms["line_losses"] = -lines
+        links = np.zeros((H, len(buses)))
+        names = self.ids["link"]
+        for k in ([0, *self._ports] if names else []):
+            bus_k = n.links.loc[names, f"bus{k}"].fillna("").astype(str)
+            used = [x for x, b in zip(names, bus_k) if b]
+            if used:
+                links -= at(take(n.links_t[f"p{k}"], used), bus_k[used])
+        terms["links"] = links
+        out = {}
+        for c in pd.unique(self._carrier):
+            sel = self._carrier == c
+            b = {k: (v[:, sel].sum(axis=1) if isinstance(v, np.ndarray) else np.zeros(H)) for k, v in terms.items()}
+            b["residual"] = (b["generation"] + b["unserved"] + b["storage"] + b["stores"] + b["links"]
+                             - b["load"] - b["line_losses"])
+            out[str(c)] = b
+        return out
+
+    def _store_balance(self, kept, st, e0) -> dict[str, np.ndarray]:
+        """Each store's energy over the kept hours, MWh: start = end + drawn + standing losses (``drawn`` is what it
+        gave its bus, less what it took). As for storage units, PyPSA's first hour loses nothing of the start."""
+        n = self._n
+
+        def take(df):
+            return df.reindex(index=kept, columns=st).fillna(0.0).to_numpy(float)
+
+        e = take(n.stores_t.e)
+        prev = np.vstack([e0[None, :], e[:-1]])
+        sl = n.get_switchable_as_dense("Store", "standing_loss", kept)[st].to_numpy(float).copy()
+        if kept[0] == self._sns[0]:
+            sl[0] = 0.0
+        out = {"start": e0.copy(), "end": e[-1].copy(), "drawn": take(n.stores_t.p).sum(axis=0),
+               "standing_losses": (sl * prev).sum(axis=0)}
+        out["residual"] = out["start"] - out["end"] - out["drawn"] - out["standing_losses"]
+        return out
 
     def _storage_balance(self, kept, su, soc0) -> dict[str, np.ndarray]:
         """Each storage unit's energy over the kept hours, MWh: start + stored + inflow = end + drawn + standing
@@ -442,6 +583,7 @@ class PypsaBmi(Bmi):
             self._vars[name].data[...] = ST.unpack(v)
         self._k = k
         self.windows, self.balance, self.storage_balance = [], {}, {}
+        self.store_balance, self.carrier_balance, self.carrier_windows = {}, {}, []
 
     def finalize(self) -> None:
         self._n = None
@@ -498,7 +640,7 @@ class PypsaBmi(Bmi):
         return list(self.ids[self._grids[grid].kind])
 
     def get_object_index(self, kind: str, object_id: str) -> int:
-        """Position of an object (``kind`` is bus, generator, line, link or storage) in its grids."""
+        """Position of an object (``kind`` is bus, generator, line, link, storage or store) in its grids."""
         self._check_open()
         return self.ids[kind].index(object_id)
 

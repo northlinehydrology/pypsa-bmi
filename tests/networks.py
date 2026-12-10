@@ -127,6 +127,68 @@ def committable(n: pypsa.Network) -> pypsa.Network:
     return n
 
 
+# [A] The gas sector added to ac_dc_meshed, laid out as PyPSA-USA lays out its natural gas sector
+# (workflow/scripts/build_natural_gas.py and add_sectors.py): a gas bus per region; production as a link from a
+# production bus whose store keeps count of the gas drawn (e between -e_nom and 0); a pipeline link between regions;
+# underground storage as a store on its own bus with an injection and a withdrawal link; heating load on the gas
+# buses; gas plants as links from their region's gas bus to their electric bus, with a second port sending their CO2
+# to a CO2 bus whose store keeps it. Every number is set here, and none comes from data.
+GAS_REGION = {"DE": "Frankfurt", "UK": "Manchester"}       # each gas bus sits at this electric bus's (x, y)
+GAS_PRODUCTION = {"DE": 18000.0, "UK": 3000.0}             # MW of gas: enough on the mild days, short on the cold one
+GAS_PRICE = {"DE": 1.5, "UK": 2.0}                         # a MWh of gas drawn
+GAS_PIPELINE = 3000.0                                      # MW, DE to UK, one way
+GAS_PIPELINE_EFFICIENCY = 0.99
+GAS_STORAGE = {"e_nom": 100_000.0, "e_initial": 60_000.0, "e_min_pu": 0.2, "standing_loss": 1e-5,
+               "charge": 1000.0, "discharge": 2500.0, "charge_efficiency": 0.99}   # UK: MWh, MW, per hour
+GAS_HEATING = {"DE": 3000.0, "UK": 2000.0}                 # MW of gas
+GAS_HEATING_DAY = (1.0, 2.5, 1.2)                          # the second day is the cold one (and calm: DAY_WIND)
+MANCHESTER_GAS = 2500.0                                    # MW, so two regions' plants compete for gas
+CO2_PER_MWH_GAS = 0.24                                     # t a MWh of gas: the example's own gas carrier
+
+
+def gas_sector(n: pypsa.Network) -> pypsa.Network:
+    """ac_dc_meshed with a gas sector in PyPSA-USA's layout (see GAS_REGION and the numbers above it)."""
+    n.generators.loc["Manchester Gas", "p_nom"] = MANCHESTER_GAS
+    for c in ("gas", "gas production", "gas storage", "gas pipeline", "co2"):
+        if c not in n.carriers.index:
+            n.add("Carrier", c)
+    n.carriers.loc["gas", "co2_emissions"] = 0.0       # the CO2 goes to the CO2 bus instead
+    n.add("Bus", "co2 atmosphere", carrier="co2", unit="t_co2")
+    n.add("Store", "co2 atmosphere", bus="co2 atmosphere", carrier="co2", e_nom=1e12)
+    day = np.arange(len(n.snapshots)) // 24
+    for r, el in GAS_REGION.items():
+        x, y = n.buses.loc[el, ["x", "y"]]
+        n.add("Bus", f"{r} gas", carrier="gas", x=x, y=y, unit="MWh_th")
+        n.add("Bus", f"{r} gas production", carrier="gas production", x=x, y=y)
+        n.add("Store", f"{r} gas production", bus=f"{r} gas production", carrier="gas production", e_nom=1e12,
+              e_min_pu=-1.0, e_max_pu=0.0)
+        n.add("Link", f"{r} gas production", bus0=f"{r} gas production", bus1=f"{r} gas", carrier="gas production",
+              p_nom=GAS_PRODUCTION[r], marginal_cost=GAS_PRICE[r])
+        heat = GAS_HEATING[r] * np.array(GAS_HEATING_DAY)[day % len(GAS_HEATING_DAY)]
+        n.add("Load", f"{r} gas heating", bus=f"{r} gas", carrier="gas", p_set=pd.Series(heat, index=n.snapshots))
+    n.add("Link", "DE UK pipeline", bus0="DE gas", bus1="UK gas", carrier="gas pipeline", p_nom=GAS_PIPELINE,
+          efficiency=GAS_PIPELINE_EFFICIENCY)
+    g = GAS_STORAGE
+    n.add("Bus", "UK gas storage", carrier="gas storage", x=n.buses.at["Manchester", "x"],
+          y=n.buses.at["Manchester", "y"])
+    n.add("Store", "UK gas storage", bus="UK gas storage", carrier="gas storage", e_nom=g["e_nom"],
+          e_initial=g["e_initial"], e_min_pu=g["e_min_pu"], standing_loss=g["standing_loss"])
+    n.add("Link", "UK charge gas storage", bus0="UK gas", bus1="UK gas storage", carrier="gas storage",
+          p_nom=g["charge"], efficiency=g["charge_efficiency"])
+    n.add("Link", "UK discharge gas storage", bus0="UK gas storage", bus1="UK gas", carrier="gas storage",
+          p_nom=g["discharge"])
+    # gas plants: links rated on their gas, as convert_generators_2_links does
+    region = {"Frankfurt Gas": "DE", "Manchester Gas": "UK", "Norway Gas": "DE"}
+    for name, r in region.items():
+        row = n.generators.loc[name]
+        if row.p_nom > 0:
+            n.add("Link", name, bus0=f"{r} gas", bus1=row.bus, bus2="co2 atmosphere", carrier="gas",
+                  p_nom=row.p_nom / row.efficiency, efficiency=row.efficiency, efficiency2=CO2_PER_MWH_GAS,
+                  marginal_cost=0.0)
+        n.remove("Generator", name)
+    return n
+
+
 def write(n: pypsa.Network, folder: Path, name: str, **config) -> Path:
     """Write the network and a config beside it; return the config's path."""
     folder.mkdir(parents=True, exist_ok=True)
@@ -162,6 +224,7 @@ BUILDERS = {
     "storage7": lambda: storage(7),
     "lossy": lambda: lossy(meshed(2)),
     "committable": lambda: committable(meshed(3)),
+    "gas": lambda: gas_sector(meshed(3)),
 }
 
 

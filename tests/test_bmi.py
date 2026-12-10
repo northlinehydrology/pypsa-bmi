@@ -9,7 +9,8 @@ import pytest
 import networks as N
 from pypsa_bmi import Config, PypsaBmi, check_network
 
-INPUTS = ("bus_electric_load__added_power", "generator__available_capacity_fraction", "line__capacity_fraction")
+INPUTS = ("bus_electric_load__added_power", "generator__available_capacity_fraction", "line__capacity_fraction",
+          "link__capacity_fraction")
 WINDOW_OUTPUTS = ("generator__electric_power", "bus__unserved_power", "bus_electric_load__power",
                   "bus__marginal_price", "line__active_power_flow", "link__active_power_flow",
                   "storage__electric_power", "storage__state_of_charge", "network__transmission_power_loss")
