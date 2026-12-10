@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pypsa-bmi"
-version = "0.1.2"
+version = "0.2.0"
 description = "PyPSA networks through the Basic Model Interface (BMI 2.0), as a rolling-window dispatch component whose energy balance closes"
 readme = "README.md"
 requires-python = ">=3.11"

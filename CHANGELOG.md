@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-10)
 
 Gas and power together, so a sector network in PyPSA-USA's layout dispatches in rolling windows (asked Dec 9, 2026,
 for a campus's on-site gas plant competing with the grid's plants and heating for gas on a cold day).
@@ -19,6 +19,8 @@ for a campus's on-site gas plant competing with the grid's plants and heating fo
   store balance closes, ports follow efficiency, stores carry over every boundary, rolling never beats one solve, a
   cut in production shows as unserved energy, a restart carries the stores (and an emptied store gives other
   windows), and networks without stores are as before. CI runs CSDMS's BMI conformance on it too.
+- Refused: a link that runs both ways with a third port (`bus2`, ...), which would run that port backwards too (a gas
+  plant taking its CO2 back).
 
 ## 0.1.2 (2026-12-05)
 
