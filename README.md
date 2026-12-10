@@ -18,11 +18,15 @@ PyPSA optimizes a set of hours at once; it doesn't step. The wrapper makes it st
   window and discards the look-ahead. Storage state of charge, and unit status under unit commitment, carry into
   the next window.
 - **Inputs a coupled model can set.** Load added at a bus (a campus), each generator's available capacity (a
-  derating), each line's capacity, hour by hour.
+  derating), each line's and each link's capacity (a pipeline or a gas field losing output), hour by hour.
 - **Nothing hidden.** A load-shedding generator at every bus lets a window that is short of supply solve; the
   energy it supplies is an output, unserved power, never folded into generation.
 - **A balance that closes.** Every window, generation + unserved = load + losses + storage charging, to solver
-  tolerance, from the outputs alone. Tests hold it.
+  tolerance, from the outputs alone, and the same at the buses of each carrier (electricity, gas, CO2), with what
+  links carry between carriers. Tests hold it.
+- **Gas and power together.** Stores carried from window to window and multi-port links, so a sector network in
+  PyPSA-USA's layout (gas production drawn from a store, pipelines, underground storage, gas plants as links that
+  send their CO2 to a CO2 bus) dispatches day by day.
 
 With these, a driver that steps several models one day at a time, such as
 [Basin Ledger](https://github.com/northlinehydrology/basinledger), can dispatch the grid each day from the day's
@@ -182,26 +186,31 @@ until set again; outputs are the window just solved, and NaN before the first.
 | `bus_electric_load__added_power` | in | MW | bus x hour |
 | `generator__available_capacity_fraction` | in | 1 | generator x hour: multiplies `p_max_pu` |
 | `line__capacity_fraction` | in | 1 | line x hour: multiplies `s_max_pu` |
+| `link__capacity_fraction` | in | 1 | link x hour: multiplies `p_max_pu` and `p_min_pu` |
 | `generator__electric_power` | out | MW | generator x hour |
 | `bus__unserved_power` | out | MW | bus x hour |
 | `bus_electric_load__power` | out | MW | bus x hour: the network's own load and the added |
 | `bus__marginal_price` | out | currency MWh-1 | bus x hour (NaN under unit commitment) |
-| `line__active_power_flow`, `link__active_power_flow` | out | MW | line or link x hour |
+| `line__active_power_flow`, `link__active_power_flow` | out | MW | line or link x hour (a link's `p0`, what it takes at `bus0`) |
+| `link_bus1__active_power_flow`, `link_bus2__active_power_flow`, ... | out | MW | link x hour: `p1`, `p2`, ... (negative where the link delivers); `bus2` and on only where some link uses them |
+| `store__power` | out | MW | store x hour, positive giving to its bus |
+| `store__energy` | out | MWh | store x hour |
 | `storage__electric_power` | out | MW | storage x hour, positive discharging |
 | `storage__state_of_charge` | out | MWh | storage x hour |
 | `network__transmission_power_loss` | out | MW | 1 x hour |
-| `bus__nominal_voltage`, `generator__nominal_power`, `line__nominal_apparent_power`, `link__nominal_power`, `storage__nominal_power`, `storage__energy_capacity` | out | kV, MW, MVA, MW, MW, MWh | points |
+| `bus__nominal_voltage`, `generator__nominal_power`, `line__nominal_apparent_power`, `link__nominal_power`, `storage__nominal_power`, `storage__energy_capacity`, `store__energy_capacity` | out | kV, MW, MVA, MW, MW, MWh, MWh | points |
 
-Each kind of object (bus, generator, line, link, storage) has a window grid (uniform rectilinear, objects x hours)
+Each kind of object (bus, generator, line, link, storage, store) has a window grid (uniform rectilinear, objects x hours)
 and a points grid with each object's coordinates: buses where the network puts them, generators and storage at
-their bus, lines and links at the midpoint of their buses. The wrapper's own load-shedding generators are not in
+their bus (stores too), lines and links at the midpoint of their buses. The wrapper's own load-shedding generators are not in
 the generator grids. More in [docs/design.md](docs/design.md#variables).
 
 ## What it refuses
 
 A network it can't dispatch faithfully in rolling windows raises at `initialize`, with every reason:
-extendable capacities, global constraints (a CO2 cap over the horizon), cyclic storage, links that run both ways
-with efficiency below 1 (they make energy running backwards), Stores, snapshots that aren't hourly with weight 1,
+extendable capacities (stores' too), global constraints (a CO2 cap over the horizon), cyclic storage and cyclic
+stores, links that run both ways with efficiency below 1 (they make energy running backwards), snapshots that
+aren't hourly with weight 1,
 and a horizon that isn't a whole number of windows. `check_network(n, window_hours)` lists them without raising.
 The study that builds the network settles each one.
 

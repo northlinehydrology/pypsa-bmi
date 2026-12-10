@@ -70,6 +70,20 @@ loses what the same hour of a full-horizon solve does, and each unit's own balan
 (`tests/test_balance.py`). The first window starts from the network's own `state_of_charge_initial`, which in PyPSA
 loses nothing in the first hour. A note for PyPSA is drafted in `docs/upstream-issue-rolling-standing-loss.md`.
 
+### Stores across windows
+
+A store (PyPSA's `Store`: an energy level `e` on a bus, `p` positive giving to the bus) carries the same way. PyPSA's
+first hour is `e = e_initial - p` with no standing loss on `e_initial` (`define_store_constraints`), every later
+hour `e = (1 - standing_loss) e_before - p`; the wrapper passes the last kept hour's `e` in after the boundary
+hour's loss, so a store's level follows that rule over every hour of the run, across the boundaries
+(`tests/test_gas.py`). A store's own balance closes each window (`m.store_balance`, MWh):
+
+    start = end + drawn + standing losses
+
+PyPSA-USA uses stores for gas production (a store that keeps count of the gas drawn, `e` from `-e_nom` to 0),
+underground gas storage and line pack, CO2, and imports and exports. Cyclic stores are refused, as cyclic storage
+is, and so are extendable ones; a study sets them non-cyclic and fixes their size.
+
 ### Unit commitment
 
 PyPSA 1.4 reads the commitment status and the dispatch of the hours already solved to set the next window's
@@ -105,6 +119,17 @@ loss approximation). Links lose `1 - efficiency` of what they carry. A link that
 with efficiency below 1 puts out more than it takes in when it runs backwards, since PyPSA sets
 `p1 = -efficiency x p0` for either sign: energy from nothing. The wrapper refuses such a network; each direction
 should be its own link.
+
+The network-wide balance adds what stores give their buses (`store_charging`, minus `p`) where there are stores.
+Across carriers it is a sum of unlike things (MW of gas and of electricity, t/h of CO2), so its link "losses" there
+include each conversion; it still closes. The balance at each carrier's buses is the one to read:
+
+    generation + unserved + storage + stores + links = load + line losses
+
+in the carrier's own units (`m.carrier_balance`, MW by hour; `m.carrier_windows`, each window's MWh). `links` is
+what links put into the carrier's buses less what they take out, every port counted (`p0`, `p1`, `p2`, ...): a gas
+plant takes from gas and puts into electricity and CO2; a pipeline loses its `1 - efficiency` within gas. On the gas
+test network every carrier closes to 2e-12 MW.
 
 Each storage unit's own balance closes too (`m.storage_balance`, MWh over the window):
 
@@ -175,7 +200,8 @@ is for the study that builds the network to settle:
 | global constraints | a CO2 or other cap over the horizon would apply in full to every window |
 | cyclic storage | the cycle would close within each window |
 | links both ways with efficiency below 1 | they make energy running backwards |
-| Stores and other components beyond buses, generators, loads, lines, transformers, links and storage units | not handled in 0.1 |
+| cyclic or extendable stores | the cycle would close within each window; no expansion inside a window |
+| processes and other components beyond buses, generators, loads, lines, transformers, links, storage units and stores | not handled |
 | snapshots not hourly, weightings not 1, investment periods, scenarios | one snapshot is one hour of one future |
 | a horizon not a whole number of windows | every update keeps the same number of hours |
 
@@ -250,9 +276,10 @@ hold the dispatch, state of charge and unserved power to solver tolerance with s
 unit commitment, and show the state matters (the storage emptied, or the units off, give other windows). The
 windows' balance records (`windows`, `balance`, `storage_balance`) start again empty.
 
-## Limits in 0.1
+## Limits
 
-- Stores, processes, global constraints, multi-period and stochastic networks are refused.
+- Processes, global constraints, multi-period and stochastic networks are refused (stores since 0.2, if not cyclic
+  or extendable).
 - Hourly snapshots only, a horizon that is a whole number of windows.
 - No prices under unit commitment, unless linearized.
 - Shedding covers shortfalls, not surpluses: a window that can't turn supply down fails.
