@@ -200,6 +200,7 @@ is for the study that builds the network to settle:
 | global constraints | a CO2 or other cap over the horizon would apply in full to every window |
 | cyclic storage | the cycle would close within each window |
 | links both ways with efficiency below 1 | they make energy running backwards |
+| links both ways with a third port (`bus2`, ...) | the port would run backwards too (a gas plant taking its CO2 back) |
 | cyclic or extendable stores | the cycle would close within each window; no expansion inside a window |
 | processes and other components beyond buses, generators, loads, lines, transformers, links, storage units and stores | not handled |
 | snapshots not hourly, weightings not 1, investment periods, scenarios | one snapshot is one hour of one future |

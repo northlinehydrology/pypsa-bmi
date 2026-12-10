@@ -24,7 +24,7 @@ def check_network(n: pypsa.Network, window_hours: int) -> list[str]:
     problems = []
     for c in n.components:
         if c.name not in SUPPORTED and not c.static.empty:
-            problems.append(f"{len(c.static)} {c.list_name} ({c.name} isn't supported in rolling windows in 0.1)")
+            problems.append(f"{len(c.static)} {c.list_name} ({c.name} isn't supported in rolling windows)")
     if not n.global_constraints.empty:
         problems.append("global constraints apply to one solve, so each window would get the whole horizon's "
                         f"limit: {list(n.global_constraints.index)}")
@@ -51,6 +51,17 @@ def check_network(n: pypsa.Network, window_hours: int) -> list[str]:
         if len(bad):
             problems.append("links that run both ways with efficiency < 1 make energy when they run backwards "
                             f"(model each direction as its own link): {list(bad[:5])}")
+        # p2 = -efficiency2 * p0 likewise: run backwards, a gas plant would take its CO2 back from the CO2 bus
+        k, extra = 2, pd.Series(False, index=n.links.index)
+        while f"bus{k}" in n.links:
+            used = n.links[f"bus{k}"].fillna("").astype(str) != ""
+            ek = n.links.get(f"efficiency{k}", pd.Series(1.0, index=n.links.index)).fillna(1.0)
+            extra |= used & (ek != 0)
+            k += 1
+        both = n.links.index[(pmin < 0) & extra]
+        if len(both):
+            problems.append("links that run both ways with a third port (bus2, ...) would run it backwards too "
+                            f"(model each direction as its own link): {list(both[:5])}")
     if "sign" in n.loads and (n.loads.sign != -1).any():
         problems.append("loads with sign other than -1")
     if getattr(n, "_multi_invest", False) or len(getattr(n, "investment_periods", [])):

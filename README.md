@@ -33,11 +33,12 @@ With these, a driver that steps several models one day at a time, such as
 loads and plant availability, and book its electricity in a ledger that must close. The wrapper knows nothing about
 water.
 
-**Status:** 0.1.2, released 2026-12-05 ([PyPI](https://pypi.org/project/pypsa-bmi/)). It works with PyPSA 1.4.0 and HiGHS
+**Status:** 0.2.0, released 2026-12-10 ([PyPI](https://pypi.org/project/pypsa-bmi/)). It works with PyPSA 1.4.0 and HiGHS
 1.16 ([COMPATIBILITY.md](COMPATIBILITY.md)). CI runs it on Linux, macOS and Windows, with these checks:
 
-- the suite: 42 tests on networks made from PyPSA's own public examples (`ac_dc_meshed`, `storage_hvdc`), with
-  storage, lossy links, PyPSA's line loss approximation and unit commitment;
+- the suite: 50 tests on networks made from PyPSA's own public examples (`ac_dc_meshed`, `storage_hvdc`), with
+  storage, lossy links, PyPSA's line loss approximation, unit commitment, and a gas sector in PyPSA-USA's layout
+  (stores, a pipeline, underground storage, gas plants as links with a CO2 port);
 - CSDMS's BMI conformance tests, on each test network;
 - the wheel installed on its own.
 
@@ -209,9 +210,8 @@ the generator grids. More in [docs/design.md](docs/design.md#variables).
 
 A network it can't dispatch faithfully in rolling windows raises at `initialize`, with every reason:
 extendable capacities (stores' too), global constraints (a CO2 cap over the horizon), cyclic storage and cyclic
-stores, links that run both ways with efficiency below 1 (they make energy running backwards), snapshots that
-aren't hourly with weight 1,
-and a horizon that isn't a whole number of windows. `check_network(n, window_hours)` lists them without raising.
+stores, links that run both ways with efficiency below 1 (they make energy running backwards) or with a third port,
+snapshots that aren't hourly with weight 1, and a horizon that isn't a whole number of windows. `check_network(n, window_hours)` lists them without raising.
 The study that builds the network settles each one.
 
 Load shedding covers too little supply, not too much: a window where units must run above the load (minimum load,

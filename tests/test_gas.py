@@ -37,6 +37,11 @@ def test_a_gas_sector_in_pypsa_usas_layout_is_accepted():
     problems = "\n".join(check_network(n, 24))
     assert "cyclic stores" in problems and "UK gas storage" in problems
     assert "extendable Store" in problems and "co2 atmosphere" in problems
+    n = N.gas_sector(N.meshed(1))
+    n.links.loc["Frankfurt Gas", "p_min_pu"] = -1.0
+    n.links.loc["Frankfurt Gas", "efficiency"] = 1.0
+    problems = "\n".join(check_network(n, 24))
+    assert "third port" in problems and "Frankfurt Gas" in problems
 
 
 def test_every_carrier_balances_every_window(nets):
