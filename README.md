@@ -200,15 +200,19 @@ until set again; outputs are the window just solved, and NaN before the first.
 | `store__energy` | out | MWh | store x hour |
 | `store_carbon-dioxide__mass_flow_rate`, `store_carbon-dioxide__mass` | out | kg s-1, kg | store x hour: stores at CO2 buses |
 | `bus_carbon-dioxide__marginal_price` | out | currency kg-1 | bus x hour: CO2 buses |
+| `bus_load_carbon-dioxide__mass_flow_rate`, `bus_load~unserved_carbon-dioxide__mass_flow_rate` | out | kg s-1 | bus x hour: CO2 buses, where a load sits at one |
+| `generator_carbon-dioxide__mass_flow_rate` | out | kg s-1 | generator x hour: generators at CO2 buses |
 | `storage-unit__power` | out | MW | storage x hour, positive discharging |
 | `storage-unit__energy` | out | MWh | storage x hour |
 | `network__power_loss` | out | MW | 1 x hour |
-| `bus__nominal_voltage`, `generator__nominal_power`, `line__nominal_apparent_power`, `link__nominal_power`, `storage-unit__nominal_power`, `storage-unit__energy_capacity`, `store__energy_capacity`, `store_carbon-dioxide__mass_capacity` | out | kV, MW, MVA, MW, MW, MWh, MWh, kg | points |
+| `bus__nominal_voltage`, `generator__nominal_power`, `line__nominal_apparent_power`, `link__nominal_power`, `storage-unit__nominal_power`, `storage-unit__energy_capacity`, `store__energy_capacity`, `store_carbon-dioxide__mass_capacity`, `generator_carbon-dioxide__nominal_mass_flow_rate`, `link_carbon-dioxide__nominal_mass_flow_rate` | out | kV, MW, MVA, MW, MW, MWh, MWh, kg, kg s-1, kg s-1 | points |
 
 **CO2 has its own variables.** PyPSA counts CO2 at a CO2 bus (carrier `co2`, or `co2 ` and a word) in t and t/h.
 Those values are in the carbon-dioxide variables, in kg and kg s-1 (and the price per kg), which are NaN everywhere
 else; the power and energy variables are NaN at CO2 buses, and the losses and network-wide balance leave CO2 out.
-The carbon-dioxide variables are returned only where the network has a CO2 bus.
+The carbon-dioxide variables are returned only where the network has a CO2 bus, and the load, generator and
+link-rating ones only where it has a load, a generator or a link's `bus0` at one, so emissions that reach a CO2 bus
+without a link (PyPSA-Eur's process emissions) show in kg s-1 as well.
 
 Each kind of object (bus, generator, line, link, storage, store) has a window grid (uniform rectilinear, objects x hours)
 and a points grid with each object's coordinates: buses where the network puts them, generators and storage at

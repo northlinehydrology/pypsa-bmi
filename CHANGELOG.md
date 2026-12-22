@@ -25,9 +25,13 @@ are no aliases.
   said MW, MWh and currency MWh-1. New outputs hold them, at CO2 buses only and NaN elsewhere:
   `link_bus0_carbon-dioxide__mass_flow_rate` (and `bus1`, `bus2`, ...), `store_carbon-dioxide__mass_flow_rate`,
   `store_carbon-dioxide__mass`, `store_carbon-dioxide__mass_capacity` and `bus_carbon-dioxide__marginal_price`
-  (currency kg-1). The power and energy variables are NaN at CO2 buses; `network__power_loss` and the network-wide
-  balance leave CO2 out, so both are MW alone. A CO2 bus is one whose carrier is `co2` or `co2 ` and a word. Added
-  load at a CO2 bus is refused.
+  (currency kg-1). Loads, generators and links rated at a CO2 `bus0` get theirs too, where the network has them:
+  `bus_load_carbon-dioxide__mass_flow_rate`, `bus_load~unserved_carbon-dioxide__mass_flow_rate`,
+  `generator_carbon-dioxide__mass_flow_rate`, `generator_carbon-dioxide__nominal_mass_flow_rate` and
+  `link_carbon-dioxide__nominal_mass_flow_rate` (kg s-1), so emissions loads and process-emissions generators stay
+  visible. The power and energy variables are NaN at CO2 buses; `network__power_loss` and the network-wide balance
+  leave CO2 out, so both are MW alone. A CO2 bus is one whose carrier is `co2` or `co2 ` and a word. Added load at a
+  CO2 bus is refused.
 - The saved state's format goes to version 2 (it keeps the variables by name), so 0.2's states don't load.
 
 ## 0.2.0 (2026-12-10)

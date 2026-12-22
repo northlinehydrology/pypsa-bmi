@@ -1,7 +1,7 @@
 """CO2 in its own variables, in SI units: at a CO2 bus PyPSA's values are t and t/h, so the power and energy
 variables are NaN there and the carbon-dioxide variables hold them in kg and kg s-1 (and the price per kg). On a
-small network with CO2 at every kind of link port (a gas plant's bus2, a sequestration link's bus0 and bus1) and two
-CO2 stores (networks.co2_small)."""
+small network with CO2 at every kind of link port (a gas plant's bus2, a sequestration link's bus0 and bus1), two
+CO2 stores, an emissions load and a process-emissions generator (networks.co2_small)."""
 
 from __future__ import annotations
 
@@ -50,6 +50,10 @@ def test_the_carbon_variables_and_their_units(solved):
     assert units["store_carbon-dioxide__mass_flow_rate"] == "kg s-1"
     assert units["store_carbon-dioxide__mass"] == "kg"
     assert units["store_carbon-dioxide__mass_capacity"] == "kg"
+    for name in ("bus_load_carbon-dioxide__mass_flow_rate", "bus_load~unserved_carbon-dioxide__mass_flow_rate",
+                 "generator_carbon-dioxide__mass_flow_rate", "generator_carbon-dioxide__nominal_mass_flow_rate",
+                 "link_carbon-dioxide__nominal_mass_flow_rate"):
+        assert units[name] == "kg s-1", name
 
 
 def test_link_ports_at_co2_buses(solved):
@@ -74,6 +78,66 @@ def test_link_ports_at_co2_buses(solved):
     assert seq.max() > 0                                    # it ran, so the bus0 form is tested on real values
     nominal = dict(zip(links, m.get_value_ptr("link__nominal_power")))
     assert np.isnan(nominal["co2 sequestration"]) and nominal["gas plant"] == N.CO2_PLANT["p_nom"]
+    rated = dict(zip(links, m.get_value_ptr("link_carbon-dioxide__nominal_mass_flow_rate")))
+    assert np.isnan(rated["gas plant"])
+    assert rated["co2 sequestration"] == pytest.approx(N.CO2_SEQUESTRATION["p_nom"] * 1000 / 3600, rel=1e-12)
+
+
+def test_loads_and_generators_at_co2_buses(solved):
+    """A load and a generator at a CO2 bus are in the carbon-dioxide variables (kg s-1, from PyPSA's t/h), and NaN in
+    the power ones; elsewhere the reverse."""
+    m = solved
+    buses, gens = m.ids["bus"], m.ids["generator"]
+    co2_bus = {b: b.startswith("co2") for b in buses}
+    load_t_h = m.network.loads_t.p.reindex(index=m.network.snapshots[:W]).T.groupby(m.network.loads.bus).sum()
+    load = rows(m, "bus_load_carbon-dioxide__mass_flow_rate", "bus")
+    unserved = rows(m, "bus_load~unserved_carbon-dioxide__mass_flow_rate", "bus")
+    shed = dict(zip(buses, pypsa(m, "Generator", "p", [b + " load shedding" for b in buses])))
+    for b in buses:
+        if co2_bus[b]:
+            np.testing.assert_allclose(load[b], load_t_h.loc[b].to_numpy(float) * 1000 / 3600, rtol=1e-12)
+            np.testing.assert_allclose(unserved[b], shed[b] * 1000 / 3600, rtol=1e-12)
+        else:
+            assert np.isnan(load[b]).all() and np.isnan(unserved[b]).all(), b
+    emitted = load["co2 atmosphere"] * 3.6                                     # t/h
+    np.testing.assert_allclose(-emitted, N.CO2_EMISSIONS_LOAD + np.cos(2 * np.pi * np.arange(W) / 24), atol=1e-9)
+
+    t_h = dict(zip(gens, pypsa(m, "Generator", "p", gens)))
+    power = rows(m, "generator__power", "generator")
+    mass = rows(m, "generator_carbon-dioxide__mass_flow_rate", "generator")
+    nominal = dict(zip(gens, m.get_value_ptr("generator__nominal_power")))
+    rated = dict(zip(gens, m.get_value_ptr("generator_carbon-dioxide__nominal_mass_flow_rate")))
+    for g in gens:
+        if g == "process emissions":
+            assert np.isnan(power[g]).all() and np.isnan(nominal[g])
+            np.testing.assert_allclose(mass[g], t_h[g] * 1000 / 3600, rtol=1e-12)
+            np.testing.assert_allclose(mass[g] * 3.6, N.CO2_PROCESS, rtol=1e-9)   # must run
+            assert rated[g] == pytest.approx(N.CO2_PROCESS * 1000 / 3600, rel=1e-12)
+        else:
+            assert np.isnan(mass[g]).all() and np.isnan(rated[g]), g
+            np.testing.assert_allclose(power[g], t_h[g], rtol=1e-12)
+            assert np.isfinite(nominal[g]), g
+
+
+def test_the_carbon_balance_closes_in_kg_per_s(solved):
+    """At the CO2 buses, from the BMI's outputs alone, kg s-1 by hour: generators + unserved + stores (giving) =
+    load + what links take in at their CO2 ports (a port's flow is what it takes; negative where it delivers)."""
+    m = solved
+
+    def total(name, kind):
+        return np.nansum(m.get_value_ptr(name).reshape(len(m.ids[kind]), W), axis=0)
+
+    supply = (total("generator_carbon-dioxide__mass_flow_rate", "generator")
+              + total("bus_load~unserved_carbon-dioxide__mass_flow_rate", "bus")
+              + total("store_carbon-dioxide__mass_flow_rate", "store"))
+    links = sum(total(f"link_bus{k}_carbon-dioxide__mass_flow_rate", "link") for k in (0, 1, 2))
+    demand = total("bus_load_carbon-dioxide__mass_flow_rate", "bus") + links
+    scale = np.abs(links).max() + np.abs(supply).max()
+    assert scale > 0
+    assert np.abs(supply - demand).max() <= 1e-6 * scale
+    # the same balance PyPSA's t/h carrier balance gives, summed over the CO2 carriers
+    t_h = sum(b["residual"] for c, b in m.carrier_balance.items() if c.startswith("co2"))
+    assert np.abs(t_h).max() <= BALANCE_TOL * 1e3
 
 
 def test_stores_at_co2_buses(solved):
@@ -88,11 +152,14 @@ def test_stores_at_co2_buses(solved):
                                pypsa(m, "Store", "p", st) * 1000 / 3600, rtol=1e-12)
     np.testing.assert_allclose(m.get_value_ptr("store_carbon-dioxide__mass_capacity"),
                                m.network.stores.loc[st, "e_nom"].to_numpy(float) * 1000)
-    # the CO2 the plant sends and the sequestration link moves is what the stores take, in kg s-1
+    # the CO2 the plant, the process and the load send, less what the sequestration link moves, is what the stores
+    # take, in kg s-1
     mass = rows(m, "store_carbon-dioxide__mass_flow_rate", "store")
     port = {k: rows(m, f"link_bus{k}_carbon-dioxide__mass_flow_rate", "link") for k in (0, 1, 2)}
+    gen = rows(m, "generator_carbon-dioxide__mass_flow_rate", "generator")["process emissions"]
+    load = rows(m, "bus_load_carbon-dioxide__mass_flow_rate", "bus")["co2 atmosphere"]
     np.testing.assert_allclose(-mass["co2 atmosphere"],
-                               -port[2]["gas plant"] - port[0]["co2 sequestration"], atol=1e-9)
+                               gen - load - port[2]["gas plant"] - port[0]["co2 sequestration"], atol=1e-9)
     np.testing.assert_allclose(-mass["co2 stored"], -port[1]["co2 sequestration"], atol=1e-9)
 
 

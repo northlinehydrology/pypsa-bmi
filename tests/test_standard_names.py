@@ -17,8 +17,9 @@ REGISTRY = Path(__file__).parent / "data" / "csdms_names.txt"
 # The CSN grammar, from the registry's README and the standard_names package: an object part, "__", a quantity part.
 CSN = re.compile(r"^[a-z]([a-zA-Z0-9~-]|_(?!_))*(__)[a-z0-9]([a-z0-9~-]|_(?!_))*[a-z0-9]$")
 
-# Between them, these test networks have every kind of object, a link with a third port, and a CO2 bus and store.
-NETWORKS = ("storage", "gas")
+# Between them, these test networks have every kind of object, a link with a third port, a CO2 bus and store, and
+# a load, a generator and a link's bus0 at a CO2 bus.
+NETWORKS = ("storage", "gas", "co2")
 
 
 @pytest.fixture(scope="module")

@@ -12,7 +12,7 @@ fit for rolling-window dispatch, the way a study builds its network outside the 
    day on load and wind (``DAY_LOAD``, ``DAY_WIND``) so that days differ.
 
 Every number not from the example is set here and labelled. One network is small and made here, not from an
-example: ``co2``, for CO2 at every kind of link port and store (``co2_small``).
+example: ``co2``, for CO2 at every kind of link port, store, load and generator (``co2_small``).
 """
 
 from __future__ import annotations
@@ -193,16 +193,20 @@ def gas_sector(n: pypsa.Network) -> pypsa.Network:
 # [A] A small network made here for CO2: an AC bus with wind and load, a gas bus with a gas supply, and a gas plant
 # whose third port sends its CO2 to a CO2 bus ("co2") with a store; a sequestration link takes CO2 from there at
 # bus0 to a second CO2 bus ("co2 stored", PyPSA-Eur's name) with its own store, for a credit. Every number is set
-# here, and none comes from data.
+# here, and none comes from data. Two emissions reach the "co2" bus without a link, as PyPSA-Eur adds them: a negative
+# load (its oil emissions) and a must-run generator (process emissions).
 CO2_PLANT = {"p_nom": 600.0, "efficiency": 0.5, "efficiency2": 0.2}    # MW of gas; t of CO2 a MWh of gas
 CO2_SEQUESTRATION = {"p_nom": 10.0, "marginal_cost": -5.0}             # t/h; a credit a t
 CO2_LOAD = 250.0                                                       # MW, mean
 CO2_WIND = 100.0                                                       # MW
+CO2_EMISSIONS_LOAD = 3.0                                               # t/h, mean, into the bus (negative load)
+CO2_PROCESS = 4.0                                                      # t/h, must run
 
 
 def co2_small(days: int = 2) -> pypsa.Network:
-    """A gas plant sending its CO2 to a CO2 bus and store, and a sequestration link from that bus to another CO2
-    bus and store (see CO2_PLANT and the numbers above it)."""
+    """A gas plant sending its CO2 to a CO2 bus and store, a sequestration link from that bus to another CO2 bus and
+    store, and an emissions load and a process-emissions generator at the first CO2 bus (see CO2_PLANT and the
+    numbers above it)."""
     n = pypsa.Network()
     sns = pd.date_range("2026-01-01", periods=24 * days, freq="h")
     n.set_snapshots(sns)
@@ -220,6 +224,9 @@ def co2_small(days: int = 2) -> pypsa.Network:
     n.add("Link", "gas plant", bus0="gas", bus1="AC", bus2="co2 atmosphere", carrier="gas", **CO2_PLANT)
     n.add("Link", "co2 sequestration", bus0="co2 atmosphere", bus1="co2 stored", carrier="co2 stored",
           **CO2_SEQUESTRATION)
+    n.add("Load", "oil emissions", bus="co2 atmosphere", carrier="co2",
+          p_set=pd.Series(-CO2_EMISSIONS_LOAD - np.cos(2 * np.pi * hour / 24), index=sns))
+    n.add("Generator", "process emissions", bus="co2 atmosphere", carrier="co2", p_nom=CO2_PROCESS, p_min_pu=1.0)
     n.add("Store", "co2 atmosphere", bus="co2 atmosphere", carrier="co2", e_nom=1e9)
     n.add("Store", "co2 stored", bus="co2 stored", carrier="co2 stored", e_nom=1e6)
     return n

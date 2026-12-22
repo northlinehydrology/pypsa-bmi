@@ -184,6 +184,12 @@ class PypsaBmi(Bmi):
         self._co2_port = {k: at_co2(n.links[f"bus{k}"].fillna("").astype(str)) for k in [0, *self._ports]} \
             if links else {}
         has_co2 = bool(self._co2.any())
+        # The CO2 twins of the bus load (and its unserved slack), the generators and the links' rating, only where the
+        # network has those objects at CO2 buses: loads of its own, generators, links with a CO2 bus0.
+        own_loads = [x for x in self._loads_after if x not in set(self._added)]
+        co2_load = bool(at_co2(n.loads.loc[own_loads, "bus"]).any())
+        co2_gen = bool(self._co2_gen.any())
+        co2_link0 = bool(np.any(self._co2_port.get(0, False)))
 
         # Variables.
         def arr(kind, fill=np.nan, window=True):
@@ -202,10 +208,24 @@ class PypsaBmi(Bmi):
             ("store_carbon-dioxide__mass_flow_rate", "store", True, "kg s-1", "out", arr("store")),
             ("store_carbon-dioxide__mass", "store", True, "kg", "out", arr("store")),
         ] if has_co2 else []
+        if co2_load:
+            carbon += [("bus_load_carbon-dioxide__mass_flow_rate", "bus", True, "kg s-1", "out", arr("bus")),
+                       ("bus_load~unserved_carbon-dioxide__mass_flow_rate", "bus", True, "kg s-1", "out",
+                        arr("bus"))]
+        if co2_gen:
+            carbon += [("generator_carbon-dioxide__mass_flow_rate", "generator", True, "kg s-1", "out",
+                        arr("generator"))]
         carbon_points = [
             ("store_carbon-dioxide__mass_capacity", "store", False, "kg", "out",
              np.where(self._co2_store, n.stores.e_nom.to_numpy(float) * KG_PER_T, np.nan)),
         ] if has_co2 else []
+        if co2_gen:
+            carbon_points += [("generator_carbon-dioxide__nominal_mass_flow_rate", "generator", False, "kg s-1", "out",
+                               np.where(self._co2_gen, n.generators.loc[gens, "p_nom"].to_numpy(float) * KG_S_PER_T_H,
+                                        np.nan))]
+        if co2_link0:
+            carbon_points += [("link_carbon-dioxide__nominal_mass_flow_rate", "link", False, "kg s-1", "out",
+                               np.where(self._co2_port[0], n.links.p_nom.to_numpy(float) * KG_S_PER_T_H, np.nan))]
         specs = [
             ("bus_load~added__power", "bus", True, "MW", "in", arr("bus", 0.0)),
             ("generator__available_capacity_fraction", "generator", True, "1", "in", arr("generator", 1.0)),
@@ -379,7 +399,6 @@ class PypsaBmi(Bmi):
             return df.reindex(index=kept, columns=cols).to_numpy(float).T
 
         gens, buses = self.ids["generator"], self.ids["bus"]
-        co2 = self._co2[:, None]
 
         def split(values, mask, factor):
             """Rows at a CO2 bus to the carbon-dioxide variable (times ``factor``), the rest to the power one."""
@@ -388,11 +407,20 @@ class PypsaBmi(Bmi):
 
         gp = n.generators_t.p
         if gens:
-            v["generator__power"].data[:] = np.where(self._co2_gen[:, None], np.nan, take(gp, gens))
+            power, mass = split(take(gp, gens), self._co2_gen, KG_S_PER_T_H)
+            v["generator__power"].data[:] = power
+            if "generator_carbon-dioxide__mass_flow_rate" in v:
+                v["generator_carbon-dioxide__mass_flow_rate"].data[:] = mass
         shed = take(gp, self._shed)
-        v["bus_load~unserved__power"].data[:] = np.where(co2, np.nan, shed)
+        power, mass = split(shed, self._co2, KG_S_PER_T_H)
+        v["bus_load~unserved__power"].data[:] = power
+        if "bus_load~unserved_carbon-dioxide__mass_flow_rate" in v:
+            v["bus_load~unserved_carbon-dioxide__mass_flow_rate"].data[:] = mass
         lp = take(n.loads_t.p, self._loads_after)                    # loads x hours
-        v["bus_load__power"].data[:] = np.where(co2, np.nan, self._load_by_bus_all.T @ lp)
+        power, mass = split(self._load_by_bus_all.T @ lp, self._co2, KG_S_PER_T_H)
+        v["bus_load__power"].data[:] = power
+        if "bus_load_carbon-dioxide__mass_flow_rate" in v:
+            v["bus_load_carbon-dioxide__mass_flow_rate"].data[:] = mass
         # A mixed-integer window (unit commitment) has no duals: the price is NaN, never PyPSA's zeros.
         mp = n.buses_t.marginal_price
         integer = "I" in n.model.type
