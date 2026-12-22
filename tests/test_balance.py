@@ -16,12 +16,12 @@ def _check_window(m):
     assert np.abs(b["residual"]).max() <= BALANCE_TOL * scale, b["residual"]
     # The terms are the outputs, summed: the balance reads nothing the outputs don't show.
     W = m.cfg.window_hours
-    g = m.get_value_ptr("generator__electric_power").reshape(-1, W).sum(axis=0)
-    u = m.get_value_ptr("bus__unserved_power").reshape(-1, W).sum(axis=0)
-    load = m.get_value_ptr("bus_electric_load__power").reshape(-1, W).sum(axis=0)
-    loss = m.get_value_ptr("network__transmission_power_loss")
-    ch = (-m.get_value_ptr("storage__electric_power").reshape(-1, W).sum(axis=0)
-          if "storage__electric_power" in m.get_output_var_names() else 0.0)
+    g = m.get_value_ptr("generator__power").reshape(-1, W).sum(axis=0)
+    u = m.get_value_ptr("bus_load~unserved__power").reshape(-1, W).sum(axis=0)
+    load = m.get_value_ptr("bus_load__power").reshape(-1, W).sum(axis=0)
+    loss = m.get_value_ptr("network__power_loss")
+    ch = (-m.get_value_ptr("storage-unit__power").reshape(-1, W).sum(axis=0)
+          if "storage-unit__power" in m.get_output_var_names() else 0.0)
     np.testing.assert_allclose(g, b["generation"], atol=1e-9 * scale)
     np.testing.assert_allclose(u, b["unserved"], atol=1e-9 * scale)
     np.testing.assert_allclose(load, b["load"], atol=1e-9 * scale)
@@ -49,7 +49,7 @@ def test_balance_closes_every_window(nets, name, config):
     m.initialize(str(nets(name, **config)))
     W = m.cfg.window_hours
     while m.get_current_time() < m.get_end_time():
-        m.set_value("bus_electric_load__added_power", rng.uniform(0, 150, len(m.ids["bus"]) * W))
+        m.set_value("bus_load~added__power", rng.uniform(0, 150, len(m.ids["bus"]) * W))
         m.set_value("generator__available_capacity_fraction", rng.uniform(0.7, 1.0, len(m.ids["generator"]) * W))
         m.update()
         _check_window(m)
@@ -93,10 +93,10 @@ def test_unserved_is_reported_and_bounded_by_load(nets):
     W = m.cfg.window_hours
     big = np.zeros((len(m.ids["bus"]), W))
     big[m.get_object_index("bus", "London")] = 50_000.0  # far beyond every generator together
-    m.set_value("bus_electric_load__added_power", big)
+    m.set_value("bus_load~added__power", big)
     m.update()
-    u = m.get_value_ptr("bus__unserved_power").reshape(-1, W)
-    load = m.get_value_ptr("bus_electric_load__power").reshape(-1, W)
+    u = m.get_value_ptr("bus_load~unserved__power").reshape(-1, W)
+    load = m.get_value_ptr("bus_load__power").reshape(-1, W)
     assert u[m.get_object_index("bus", "London")].min() > 40_000
     assert (u <= load + 1e-6).all()
     assert (u >= -1e-9).all()

@@ -40,9 +40,9 @@ def registry() -> set[str]:
 
 
 def table() -> dict[str, dict[str, str]]:
-    """docs/standard-names.md's table: one row per name."""
+    """docs/standard-names.md's table: one row per name (the first section's; the renames below it are not read)."""
     rows = {}
-    for line in DOC.read_text(encoding="utf-8").splitlines():
+    for line in DOC.read_text(encoding="utf-8").split("\n## ")[0].splitlines():
         if not line.startswith("| `"):
             continue
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
@@ -63,7 +63,7 @@ def test_every_name_follows_the_grammar(names):
     bad = [k for k in names if not CSN.match(k)]
     assert not bad, f"not CSDMS Standard Names: {bad}"
     # Links of more than three ports add link_bus3__... and on.
-    assert all(CSN.match(f"link_bus{k}__active_power_flow") for k in range(1, 12))
+    assert all(CSN.match(f"link_bus{k}__power") for k in range(0, 12))
 
 
 @pytest.mark.skipif(not DOC.exists(), reason="needs the source checkout")

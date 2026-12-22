@@ -50,7 +50,7 @@ carried           storage state of charge at t+W-1 -> state_of_charge_initial of
 Every bus gets a generator, carrier `load shedding`, named `<bus> load shedding`, at `load_shedding_cost`
 (10,000 a MWh by default [A], in the network's currency). Each window its capacity is set to the bus's load in each
 hour (the network's own and the added), so shedding can never exceed the load: unserved power is load not served.
-It is the output `bus__unserved_power`, never folded into generation. In an hour that sheds, the bus's marginal
+It is the output `bus_load~unserved__power`, never folded into generation. In an hour that sheds, the bus's marginal
 price is the shedding cost.
 
 Shedding makes a window solvable whenever supply falls short. It doesn't help when supply can't be turned down:
@@ -103,11 +103,11 @@ Every window, network-wide, in every hour kept:
 
 | Term | What it is | Output it sums |
 |---|---|---|
-| generation | every generator's `p` x `sign` | `generator__electric_power` |
-| unserved | the load-shedding generators | `bus__unserved_power` |
-| load | every load's `p`: the network's own and the added | `bus_electric_load__power` |
-| losses | every branch's ports summed, `p0 + p1 (+ p2 ...)`, for lines, transformers and links | `network__transmission_power_loss` |
-| storage charging | minus every storage unit's `p` (`p_store - p_dispatch`) | `storage__electric_power` |
+| generation | every generator's `p` x `sign` | `generator__power` |
+| unserved | the load-shedding generators | `bus_load~unserved__power` |
+| load | every load's `p`: the network's own and the added | `bus_load__power` |
+| losses | every branch's ports summed, `p0 + p1 (+ p2 ...)`, for lines, transformers and links | `network__power_loss` |
+| storage charging | minus every storage unit's `p` (`p_store - p_dispatch`) | `storage-unit__power` |
 
 It is PyPSA's nodal balance summed over all buses, so it closes to solver tolerance when the wrapper reads the right
 terms for the right hours; any residual means it doesn't. `m.balance` holds the last window's terms by hour (MW)
@@ -148,23 +148,23 @@ then the next. Kinds with no objects get no grids and no variables.
 
 | Variable | Direction | Units | Grid |
 |---|---|---|---|
-| `bus_electric_load__added_power` | in | MW | bus x hour: load added to the network's own at the bus (a campus) |
+| `bus_load~added__power` | in | MW | bus x hour: load added to the network's own at the bus (a campus) |
 | `generator__available_capacity_fraction` | in | 1 | generator x hour: multiplies the generator's `p_max_pu` (derating); 1 until set |
 | `line__capacity_fraction` | in | 1 | line x hour: multiplies the line's `s_max_pu`; 1 until set |
-| `generator__electric_power` | out | MW | generator x hour |
-| `bus__unserved_power` | out | MW | bus x hour |
-| `bus_electric_load__power` | out | MW | bus x hour: the network's own load and the added |
+| `generator__power` | out | MW | generator x hour |
+| `bus_load~unserved__power` | out | MW | bus x hour |
+| `bus_load__power` | out | MW | bus x hour: the network's own load and the added |
 | `bus__marginal_price` | out | currency MWh-1 | bus x hour; NaN in a mixed-integer window |
-| `line__active_power_flow` | out | MW | line x hour: `p0`, into the line at `bus0` |
-| `link__active_power_flow` | out | MW | link x hour: `p0`, into the link at `bus0` |
-| `storage__electric_power` | out | MW | storage x hour: `p`, positive discharging |
-| `storage__state_of_charge` | out | MWh | storage x hour: at the end of each hour |
-| `network__transmission_power_loss` | out | MW | 1 x hour: lines, transformers and links |
+| `line__active_power` | out | MW | line x hour: `p0`, into the line at `bus0` |
+| `link_bus0__power` | out | MW | link x hour: `p0`, into the link at `bus0` |
+| `storage-unit__power` | out | MW | storage x hour: `p`, positive discharging |
+| `storage-unit__energy` | out | MWh | storage x hour: at the end of each hour |
+| `network__power_loss` | out | MW | 1 x hour: lines, transformers and links |
 | `bus__nominal_voltage` | out | kV | bus points |
 | `generator__nominal_power` | out | MW | generator points |
 | `line__nominal_apparent_power` | out | MVA | line points (at the midpoint of its buses) |
 | `link__nominal_power` | out | MW | link points (at the midpoint) |
-| `storage__nominal_power`, `storage__energy_capacity` | out | MW, MWh | storage points |
+| `storage-unit__nominal_power`, `storage-unit__energy_capacity` | out | MW, MWh | storage points |
 
 Storage is PyPSA's StorageUnit. Generators and storage sit at their bus's coordinates; `get_grid_x` and
 `get_grid_y` give the network's own `x` and `y` (often longitude and latitude). Time is hours since the first
@@ -284,5 +284,5 @@ windows' balance records (`windows`, `balance`, `storage_balance`) start again e
 - Hourly snapshots only, a horizon that is a whole number of windows.
 - No prices under unit commitment, unless linearized.
 - Shedding covers shortfalls, not surpluses: a window that can't turn supply down fails.
-- Transformers' flows are not outputs (their losses are in `network__transmission_power_loss`).
+- Transformers' flows are not outputs (their losses are in `network__power_loss`).
 - No water: derating, cooling and the plants' water are the driver's (Basin Ledger) and the plant user's.

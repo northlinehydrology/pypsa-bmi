@@ -76,7 +76,7 @@ class PypsaBmi(Bmi):
     entity, then the next).
 
     A load-shedding generator at every bus, bounded by the bus's load, lets every window solve; the energy it
-    supplies is ``bus__unserved_power``.
+    supplies is ``bus_load~unserved__power``.
     """
 
     def __init__(self) -> None:
@@ -162,31 +162,31 @@ class PypsaBmi(Bmi):
 
         cur = f"{cfg.currency} MWh-1"
         specs = [
-            ("bus_electric_load__added_power", "bus", True, "MW", "in", arr("bus", 0.0)),
+            ("bus_load~added__power", "bus", True, "MW", "in", arr("bus", 0.0)),
             ("generator__available_capacity_fraction", "generator", True, "1", "in", arr("generator", 1.0)),
             ("line__capacity_fraction", "line", True, "1", "in", arr("line", 1.0)),
             ("link__capacity_fraction", "link", True, "1", "in", arr("link", 1.0)),
-            ("generator__electric_power", "generator", True, "MW", "out", arr("generator")),
-            ("bus__unserved_power", "bus", True, "MW", "out", arr("bus")),
-            ("bus_electric_load__power", "bus", True, "MW", "out", arr("bus")),
+            ("generator__power", "generator", True, "MW", "out", arr("generator")),
+            ("bus_load~unserved__power", "bus", True, "MW", "out", arr("bus")),
+            ("bus_load__power", "bus", True, "MW", "out", arr("bus")),
             ("bus__marginal_price", "bus", True, cur, "out", arr("bus")),
-            ("line__active_power_flow", "line", True, "MW", "out", arr("line")),
-            ("link__active_power_flow", "link", True, "MW", "out", arr("link")),
-            *((f"link_bus{k}__active_power_flow", "link", True, "MW", "out", arr("link")) for k in self._ports),
-            ("storage__electric_power", "storage", True, "MW", "out", arr("storage")),
-            ("storage__state_of_charge", "storage", True, "MWh", "out", arr("storage")),
+            ("line__active_power", "line", True, "MW", "out", arr("line")),
+            ("link_bus0__power", "link", True, "MW", "out", arr("link")),
+            *((f"link_bus{k}__power", "link", True, "MW", "out", arr("link")) for k in self._ports),
+            ("storage-unit__power", "storage", True, "MW", "out", arr("storage")),
+            ("storage-unit__energy", "storage", True, "MWh", "out", arr("storage")),
             ("store__power", "store", True, "MW", "out", arr("store")),
             ("store__energy", "store", True, "MWh", "out", arr("store")),
-            ("network__transmission_power_loss", "network", True, "MW", "out", arr("network")),
+            ("network__power_loss", "network", True, "MW", "out", arr("network")),
             ("bus__nominal_voltage", "bus", False, "kV", "out", n.buses.v_nom.to_numpy(float).copy()),
             ("generator__nominal_power", "generator", False, "MW", "out",
              n.generators.loc[gens, "p_nom"].to_numpy(float).copy()),
             ("line__nominal_apparent_power", "line", False, "MVA", "out",
              n.lines.s_nom.to_numpy(float).copy()),
             ("link__nominal_power", "link", False, "MW", "out", n.links.p_nom.to_numpy(float).copy()),
-            ("storage__nominal_power", "storage", False, "MW", "out",
+            ("storage-unit__nominal_power", "storage", False, "MW", "out",
              n.storage_units.p_nom.to_numpy(float).copy()),
-            ("storage__energy_capacity", "storage", False, "MWh", "out",
+            ("storage-unit__energy_capacity", "storage", False, "MWh", "out",
              (n.storage_units.p_nom * n.storage_units.max_hours).to_numpy(float).copy()),
             ("store__energy_capacity", "store", False, "MWh", "out", n.stores.e_nom.to_numpy(float).copy()),
         ]
@@ -252,7 +252,7 @@ class PypsaBmi(Bmi):
             return out
 
         avail = over("generator__available_capacity_fraction", 1.0)
-        added = over("bus_electric_load__added_power", 0.0)
+        added = over("bus_load~added__power", 0.0)
         linef = over("line__capacity_fraction", 1.0)
         linkf = over("link__capacity_fraction", 1.0)
         for name, a in (("generator__available_capacity_fraction", avail), ("line__capacity_fraction", linef),
@@ -260,7 +260,7 @@ class PypsaBmi(Bmi):
             if a is not None and (~np.isfinite(a) | (a < 0)).any():
                 raise ValueError(f"{name} must be finite and >= 0")
         if not np.isfinite(added).all():
-            raise ValueError("bus_electric_load__added_power must be finite")
+            raise ValueError("bus_load~added__power must be finite")
 
         gens = self.ids["generator"]
         pmax = n.generators_t.p_max_pu
@@ -331,29 +331,29 @@ class PypsaBmi(Bmi):
         gens, buses = self.ids["generator"], self.ids["bus"]
         gp = n.generators_t.p
         if gens:
-            v["generator__electric_power"].data[:] = take(gp, gens)
+            v["generator__power"].data[:] = take(gp, gens)
         shed = take(gp, self._shed)
-        v["bus__unserved_power"].data[:] = shed
+        v["bus_load~unserved__power"].data[:] = shed
         lp = take(n.loads_t.p, self._loads_after)                    # loads x hours
-        v["bus_electric_load__power"].data[:] = self._load_by_bus_all.T @ lp
+        v["bus_load__power"].data[:] = self._load_by_bus_all.T @ lp
         # A mixed-integer window (unit commitment) has no duals: the price is NaN, never PyPSA's zeros.
         mp = n.buses_t.marginal_price
         integer = "I" in n.model.type
         v["bus__marginal_price"].data[:] = take(mp, buses) if not (mp.empty or integer) else np.nan
         if self.ids["line"]:
-            v["line__active_power_flow"].data[:] = take(n.lines_t.p0, self.ids["line"])
+            v["line__active_power"].data[:] = take(n.lines_t.p0, self.ids["line"])
         if self.ids["link"]:
-            v["link__active_power_flow"].data[:] = take(n.links_t.p0, self.ids["link"])
+            v["link_bus0__power"].data[:] = take(n.links_t.p0, self.ids["link"])
             for k in self._ports:
-                v[f"link_bus{k}__active_power_flow"].data[:] = np.nan_to_num(take(n.links_t[f"p{k}"], self.ids["link"]))
+                v[f"link_bus{k}__power"].data[:] = np.nan_to_num(take(n.links_t[f"p{k}"], self.ids["link"]))
         st = self.ids["store"]
         if st:
             v["store__power"].data[:] = take(n.stores_t.p, st)
             v["store__energy"].data[:] = take(n.stores_t.e, st)
         su = self.ids["storage"]
         if su:
-            v["storage__electric_power"].data[:] = take(n.storage_units_t.p, su)
-            v["storage__state_of_charge"].data[:] = take(n.storage_units_t.state_of_charge, su)
+            v["storage-unit__power"].data[:] = take(n.storage_units_t.p, su)
+            v["storage-unit__energy"].data[:] = take(n.storage_units_t.state_of_charge, su)
 
         # Losses: what every branch takes in at its ports, summed (zero for a lossless branch).
         loss = np.zeros(len(kept))
@@ -368,7 +368,7 @@ class PypsaBmi(Bmi):
                 if df.empty or not set(names) & set(df.columns):
                     continue
                 loss += np.nan_to_num(take(df, names)).sum(axis=0)
-        v["network__transmission_power_loss"].data[0] = loss
+        v["network__power_loss"].data[0] = loss
 
         # The window's energy balance, network-wide, MW by hour:
         # generation + unserved = load + losses + storage charging.

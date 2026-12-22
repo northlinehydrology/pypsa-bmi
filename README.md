@@ -170,9 +170,9 @@ bus = m.get_object_index("bus", "Bus 12")
 added = np.zeros((len(m.ids["bus"]), W))
 while m.get_current_time() < m.get_end_time():
     added[bus] = campus_mw_by_hour()                # the day's 24 hourly values, MW
-    m.set_value("bus_electric_load__added_power", added)
+    m.set_value("bus_load~added__power", added)
     m.update()                                      # solve the day (+ look-ahead), keep the day
-    unserved = m.get_value_ptr("bus__unserved_power").reshape(-1, W)
+    unserved = m.get_value_ptr("bus_load~unserved__power").reshape(-1, W)
     print(m.windows[-1])                            # the day's balance, MWh, with its residual
 m.finalize()
 ```
@@ -184,22 +184,22 @@ until set again; outputs are the window just solved, and NaN before the first.
 
 | Variable | Direction | Units | Shape |
 |---|---|---|---|
-| `bus_electric_load__added_power` | in | MW | bus x hour |
+| `bus_load~added__power` | in | MW | bus x hour |
 | `generator__available_capacity_fraction` | in | 1 | generator x hour: multiplies `p_max_pu` |
 | `line__capacity_fraction` | in | 1 | line x hour: multiplies `s_max_pu` |
 | `link__capacity_fraction` | in | 1 | link x hour: multiplies `p_max_pu` and `p_min_pu` |
-| `generator__electric_power` | out | MW | generator x hour |
-| `bus__unserved_power` | out | MW | bus x hour |
-| `bus_electric_load__power` | out | MW | bus x hour: the network's own load and the added |
+| `generator__power` | out | MW | generator x hour |
+| `bus_load~unserved__power` | out | MW | bus x hour |
+| `bus_load__power` | out | MW | bus x hour: the network's own load and the added |
 | `bus__marginal_price` | out | currency MWh-1 | bus x hour (NaN under unit commitment) |
-| `line__active_power_flow`, `link__active_power_flow` | out | MW | line or link x hour (a link's `p0`, what it takes at `bus0`) |
-| `link_bus1__active_power_flow`, `link_bus2__active_power_flow`, ... | out | MW | link x hour: `p1`, `p2`, ... (negative where the link delivers); `bus2` and on only where some link uses them |
+| `line__active_power`, `link_bus0__power` | out | MW | line or link x hour (a link's `p0`, what it takes at `bus0`) |
+| `link_bus1__power`, `link_bus2__power`, ... | out | MW | link x hour: `p1`, `p2`, ... (negative where the link delivers); `bus2` and on only where some link uses them |
 | `store__power` | out | MW | store x hour, positive giving to its bus |
 | `store__energy` | out | MWh | store x hour |
-| `storage__electric_power` | out | MW | storage x hour, positive discharging |
-| `storage__state_of_charge` | out | MWh | storage x hour |
-| `network__transmission_power_loss` | out | MW | 1 x hour |
-| `bus__nominal_voltage`, `generator__nominal_power`, `line__nominal_apparent_power`, `link__nominal_power`, `storage__nominal_power`, `storage__energy_capacity`, `store__energy_capacity` | out | kV, MW, MVA, MW, MW, MWh, MWh | points |
+| `storage-unit__power` | out | MW | storage x hour, positive discharging |
+| `storage-unit__energy` | out | MWh | storage x hour |
+| `network__power_loss` | out | MW | 1 x hour |
+| `bus__nominal_voltage`, `generator__nominal_power`, `line__nominal_apparent_power`, `link__nominal_power`, `storage-unit__nominal_power`, `storage-unit__energy_capacity`, `store__energy_capacity` | out | kV, MW, MVA, MW, MW, MWh, MWh | points |
 
 Each kind of object (bus, generator, line, link, storage, store) has a window grid (uniform rectilinear, objects x hours)
 and a points grid with each object's coordinates: buses where the network puts them, generators and storage at
@@ -208,9 +208,10 @@ the generator grids. More in [docs/design.md](docs/design.md#variables).
 
 ### Standard names
 
-The names follow the CSDMS Standard Names rules. The CSN registry, last changed in 2016, has almost no power-system
-names, so all 24 here are new. [docs/standard-names.md](docs/standard-names.md) lists each one with its PyPSA variable
-and the closest registry name, and a test holds that list to the wrapper.
+The names are CSDMS Standard Names (CSN). The CSN registry, last changed in 2016, has almost no power-system
+names, so all of them here are new, built by its rules. [docs/standard-names.md](docs/standard-names.md) lists each one
+with its PyPSA variable and the closest registry name, and a test holds that list to the wrapper. 0.3.0 renamed 13
+of them; the old and new names are listed there.
 
 ## What it refuses
 

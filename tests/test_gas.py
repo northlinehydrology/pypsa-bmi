@@ -64,9 +64,9 @@ def test_link_ports_follow_efficiency(nets):
     m = start(nets("gas"))
     m.update()
     n = m.network
-    p0 = rows(m, "link__active_power_flow", "link")
-    p1 = rows(m, "link_bus1__active_power_flow", "link")
-    p2 = rows(m, "link_bus2__active_power_flow", "link")
+    p0 = rows(m, "link_bus0__power", "link")
+    p1 = rows(m, "link_bus1__power", "link")
+    p2 = rows(m, "link_bus2__power", "link")
     for name in ("Frankfurt Gas", "Manchester Gas"):
         assert np.allclose(p1[name], -n.links.at[name, "efficiency"] * p0[name], atol=1e-6)
         assert np.allclose(p2[name], -N.CO2_PER_MWH_GAS * p0[name], atol=1e-6)
@@ -93,7 +93,7 @@ def test_stores_carry_across_windows(nets):
     for r in N.GAS_REGION:
         i = m.ids["store"].index(f"{r} gas production")
         j = m.ids["link"].index(f"{r} gas production")
-        assert e[i, -1] == pytest.approx(-out["link__active_power_flow"][j].sum(), rel=1e-9)
+        assert e[i, -1] == pytest.approx(-out["link_bus0__power"][j].sum(), rel=1e-9)
 
 
 def test_rolling_never_beats_one_solve(nets):
@@ -117,8 +117,8 @@ def test_link_availability_limits_the_link(nets):
     base.update()
     cut.update()
     p_nom = N.GAS_PRODUCTION["DE"]
-    assert rows(cut, "link__active_power_flow", "link")["DE gas production"].max() <= 0.5 * p_nom + 1e-6
-    assert rows(base, "link__active_power_flow", "link")["DE gas production"].max() > 0.5 * p_nom
+    assert rows(cut, "link_bus0__power", "link")["DE gas production"].max() <= 0.5 * p_nom + 1e-6
+    assert rows(base, "link_bus0__power", "link")["DE gas production"].max() > 0.5 * p_nom
     short = {k: sum(m.carrier_windows[-1][c]["unserved"] for c in ("AC", "gas")) for k, m in (("base", base),
                                                                                               ("cut", cut))}
     assert short["cut"] > short["base"]

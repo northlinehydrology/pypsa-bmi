@@ -11,8 +11,8 @@ import pytest
 from pypsa_bmi import PypsaBmi
 from pypsa_bmi import state as ST
 
-OUTS = ("generator__electric_power", "storage__state_of_charge", "storage__electric_power", "bus__unserved_power",
-        "store__energy", "link__active_power_flow")
+OUTS = ("generator__power", "storage-unit__energy", "storage-unit__power", "bus_load~unserved__power",
+        "store__energy", "link_bus0__power")
 
 
 def windows(m: PypsaBmi, k: int) -> dict[str, list[np.ndarray]]:
@@ -95,7 +95,7 @@ def test_variables_come_back_as_they_were(nets):
     cfg = nets("meshed")
     a = start(cfg)
     added = np.full((len(a.ids["bus"]), 24), 5.0)
-    a.set_value("bus_electric_load__added_power", added)
+    a.set_value("bus_load~added__power", added)
     a.update()
     b = start(cfg)
     b.set_state(a.get_state())
