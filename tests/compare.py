@@ -47,7 +47,7 @@ def compare(cfg_full: Path, cfg_roll: Path) -> dict:
     W = mr.cfg.window_hours
     T = int(mr.get_end_time())
     cf, cr = operating_cost(mf.network), operating_cost(mr.network)
-    dg = np.abs(full["generator__electric_power"] - roll["generator__electric_power"])
+    dg = np.abs(full["generator__power"] - roll["generator__power"])
     pf, pr = full["bus__marginal_price"], roll["bus__marginal_price"]
     both = np.isfinite(pf) & np.isfinite(pr)
     dp = np.where(both, np.abs(pf - pr), 0.0)
@@ -59,8 +59,8 @@ def compare(cfg_full: Path, cfg_roll: Path) -> dict:
         "cost_roll": cr,
         "cost_gap": (cr - cf) / abs(cf),
         "objective_full": float(mf.network.objective),
-        "unserved_full": float(full["bus__unserved_power"].sum()),
-        "unserved_roll": float(roll["bus__unserved_power"].sum()),
+        "unserved_full": float(full["bus_load~unserved__power"].sum()),
+        "unserved_roll": float(roll["bus_load~unserved__power"].sum()),
         "gen_max_diff": float(dg.max()),
         "gen_hours_diff": int((dg.max(axis=0) > 1e-3).sum()),
         "gen_days_diff": sorted({int(h) // 24 + 1 for h in np.nonzero(dg.max(axis=0) > 1e-3)[0]}),
@@ -70,8 +70,8 @@ def compare(cfg_full: Path, cfg_roll: Path) -> dict:
         "balance_full": max(abs(w["residual"]) for w in mf.windows),
         "balance_roll": max(abs(w["residual"]) for w in mr.windows),
     }
-    if "storage__state_of_charge" in full:
-        sf, sr = full["storage__state_of_charge"], roll["storage__state_of_charge"]
+    if "storage-unit__energy" in full:
+        sf, sr = full["storage-unit__energy"], roll["storage-unit__energy"]
         ends = np.arange(W - 1, T, W)
         out.update({
             "soc_max_diff": float(np.abs(sf - sr).max()),

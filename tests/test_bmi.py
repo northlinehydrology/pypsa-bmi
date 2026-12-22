@@ -9,11 +9,11 @@ import pytest
 import networks as N
 from pypsa_bmi import Config, PypsaBmi, check_network
 
-INPUTS = ("bus_electric_load__added_power", "generator__available_capacity_fraction", "line__capacity_fraction",
+INPUTS = ("bus_load~added__power", "generator__available_capacity_fraction", "line__capacity_fraction",
           "link__capacity_fraction")
-WINDOW_OUTPUTS = ("generator__electric_power", "bus__unserved_power", "bus_electric_load__power",
-                  "bus__marginal_price", "line__active_power_flow", "link__active_power_flow",
-                  "storage__electric_power", "storage__state_of_charge", "network__transmission_power_loss")
+WINDOW_OUTPUTS = ("generator__power", "bus_load~unserved__power", "bus_load__power",
+                  "bus__marginal_price", "line__active_power", "link_bus0__power",
+                  "storage-unit__power", "storage-unit__energy", "network__power_loss")
 
 
 @pytest.fixture
@@ -30,7 +30,7 @@ def test_names_units_and_grids(storage):
     out = m.get_output_var_names()
     assert set(WINDOW_OUTPUTS) <= set(out)
     assert m.get_var_units("bus__marginal_price") == "USD MWh-1"
-    assert m.get_var_units("storage__state_of_charge") == "MWh"
+    assert m.get_var_units("storage-unit__energy") == "MWh"
     W = 24
     for name in INPUTS + WINDOW_OUTPUTS:
         g = m.get_var_grid(name)
@@ -42,7 +42,7 @@ def test_names_units_and_grids(storage):
         assert m.get_grid_size(g) == shape.prod()
         assert m.get_var_nbytes(name) == 8 * shape.prod()
         assert m.get_grid_spacing(g, np.empty(2)).tolist() == [1.0, 1.0]
-    assert m.get_grid_shape(m.get_var_grid("network__transmission_power_loss"), np.empty(2, int)).tolist() == [1, 24]
+    assert m.get_grid_shape(m.get_var_grid("network__power_loss"), np.empty(2, int)).tolist() == [1, 24]
 
 
 def test_points_grids_have_coordinates(nets):
@@ -78,10 +78,10 @@ def test_time(storage):
     assert m.get_time_units() == "h since 2015-01-01 00:00:00"
     assert m.window_snapshots()[0] == m.network.snapshots[0]
     # Outputs are NaN until a window is solved.
-    assert np.isnan(m.get_value_ptr("generator__electric_power")).all()
+    assert np.isnan(m.get_value_ptr("generator__power")).all()
     m.update()
     assert m.get_current_time() == 24.0
-    assert np.isfinite(m.get_value_ptr("generator__electric_power")).all()
+    assert np.isfinite(m.get_value_ptr("generator__power")).all()
     m.update_until(72)
     assert m.get_current_time() == 72.0
     with pytest.raises(RuntimeError, match="over"):
@@ -97,17 +97,17 @@ def test_set_and_get(storage):
     m = storage
     W = 24
     v = np.arange(len(m.ids["bus"]) * W, dtype=float)
-    m.set_value("bus_electric_load__added_power", v)
-    np.testing.assert_array_equal(m.get_value("bus_electric_load__added_power", np.empty(v.size)), v)
-    m.set_value_at_indices("bus_electric_load__added_power", np.array([0, 5]), np.array([-1.0, -2.0]))
-    got = m.get_value_at_indices("bus_electric_load__added_power", np.empty(2), np.array([0, 5]))
+    m.set_value("bus_load~added__power", v)
+    np.testing.assert_array_equal(m.get_value("bus_load~added__power", np.empty(v.size)), v)
+    m.set_value_at_indices("bus_load~added__power", np.array([0, 5]), np.array([-1.0, -2.0]))
+    got = m.get_value_at_indices("bus_load~added__power", np.empty(2), np.array([0, 5]))
     np.testing.assert_array_equal(got, [-1.0, -2.0])
     with pytest.raises(KeyError, match="isn't an input"):
-        m.set_value("generator__electric_power", np.zeros(len(m.ids["generator"]) * W))
+        m.set_value("generator__power", np.zeros(len(m.ids["generator"]) * W))
     with pytest.raises(KeyError):
         m.get_var_units("no_such__variable")
     # get_value_ptr is the live array: it sees the next window's values.
-    ptr = m.get_value_ptr("generator__electric_power")
+    ptr = m.get_value_ptr("generator__power")
     m.update()
     assert np.isfinite(ptr).all()
 
@@ -118,14 +118,14 @@ def test_added_load_is_load(nets):
     m.initialize(str(nets("meshed")))
     W, i = 24, m.get_object_index("bus", "Frankfurt")
     m.update()
-    before = m.get_value_ptr("bus_electric_load__power").reshape(-1, W)[i].copy()
+    before = m.get_value_ptr("bus_load__power").reshape(-1, W)[i].copy()
     added = np.zeros((len(m.ids["bus"]), W))
     added[i] = np.linspace(10, 240, W)
     m2 = PypsaBmi()
     m2.initialize(str(nets("meshed")))
-    m2.set_value("bus_electric_load__added_power", added)
+    m2.set_value("bus_load~added__power", added)
     m2.update()
-    after = m2.get_value_ptr("bus_electric_load__power").reshape(-1, W)[i]
+    after = m2.get_value_ptr("bus_load__power").reshape(-1, W)[i]
     np.testing.assert_allclose(after - before, added[i], atol=1e-9)
     assert m2.balance["load"].sum() == pytest.approx(m.balance["load"].sum() + added.sum(), rel=1e-12)
 
@@ -143,7 +143,7 @@ def test_availability_caps_generators(nets):
     frac[wind, :12] = 0.0
     m.set_value("generator__available_capacity_fraction", frac)
     m.update()
-    p = m.get_value_ptr("generator__electric_power").reshape(-1, W)
+    p = m.get_value_ptr("generator__power").reshape(-1, W)
     pmax = n.get_switchable_as_dense("Generator", "p_max_pu").iloc[:W]
     # The network's own p_max_pu is kept: the wrapper writes fraction x the original, never compounds.
     assert p[gas].max() <= 0.5 * n.generators.at["Frankfurt Gas", "p_nom"] + 1e-6
@@ -151,7 +151,7 @@ def test_availability_caps_generators(nets):
     assert (p[wind, 12:] <= pmax["Norway Wind"].to_numpy()[12:] * n.generators.at["Norway Wind", "p_nom"] + 1e-6).all()
     m.set_value("generator__available_capacity_fraction", np.ones_like(frac))
     m.update()
-    p2 = m.get_value_ptr("generator__electric_power").reshape(-1, W)
+    p2 = m.get_value_ptr("generator__power").reshape(-1, W)
     assert p2[gas].max() > 0.5 * n.generators.at["Frankfurt Gas", "p_nom"]  # back to full capacity
 
 
@@ -160,7 +160,7 @@ def test_line_capacity_fraction_caps_flow(nets):
     m.initialize(str(nets("meshed")))
     n, W = m.network, 24
     m.update()
-    flow = m.get_value_ptr("line__active_power_flow").reshape(-1, W)
+    flow = m.get_value_ptr("line__active_power").reshape(-1, W)
     busiest = int(np.abs(flow).max(axis=1).argmax())
     m2 = PypsaBmi()
     m2.initialize(str(nets("meshed")))
@@ -168,7 +168,7 @@ def test_line_capacity_fraction_caps_flow(nets):
     frac[busiest] = 0.1
     m2.set_value("line__capacity_fraction", frac)
     m2.update()
-    flow2 = m2.get_value_ptr("line__active_power_flow").reshape(-1, W)[busiest]
+    flow2 = m2.get_value_ptr("line__active_power").reshape(-1, W)[busiest]
     s_nom = n.lines.s_nom.iloc[busiest]
     assert np.abs(flow2).max() <= 0.1 * s_nom + 1e-6
     assert np.abs(flow[busiest]).max() > 0.1 * s_nom
@@ -182,7 +182,7 @@ def test_lookahead_inputs(nets, mode):
     W, i = 24, m.get_object_index("bus", "London")
     added = np.zeros((len(m.ids["bus"]), W))
     added[i] = 77.0
-    m.set_value("bus_electric_load__added_power", added)
+    m.set_value("bus_load~added__power", added)
     m.update()
     added_col = m.network.loads_t.p_set["London added load"]
     look = added_col.iloc[W:2 * W].to_numpy()
@@ -195,7 +195,7 @@ def test_inputs_persist_until_set(nets):
     W, i = 24, m.get_object_index("bus", "London")
     added = np.zeros((len(m.ids["bus"]), W))
     added[i] = 33.0
-    m.set_value("bus_electric_load__added_power", added)
+    m.set_value("bus_load~added__power", added)
     m.update()
     m.update()
     np.testing.assert_allclose(m.network.loads_t.p_set["London added load"].iloc[W:2 * W], 33.0)

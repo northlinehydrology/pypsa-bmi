@@ -54,7 +54,7 @@ def main() -> int:
             day += 1
             added[bus] = campus_load(W)
             avail[gas] = 0.8 if day == 2 else 1.0
-            m.set_value("bus_electric_load__added_power", added)
+            m.set_value("bus_load~added__power", added)
             m.set_value("generator__available_capacity_fraction", avail)
             m.update()
             w = m.windows[-1]

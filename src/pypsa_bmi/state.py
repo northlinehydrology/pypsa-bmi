@@ -25,7 +25,7 @@ import json
 import numpy as np
 
 FORMAT = "pypsa-bmi state"
-VERSION = 1
+VERSION = 2       # 2: the variables renamed to CSDMS Standard Names (0.3.0)
 # (component, attribute) of the results PyPSA reads from the hours before a window
 RESULTS = (("Generator", "p"), ("Generator", "status"), ("Link", "p0"), ("Link", "status"),
            ("StorageUnit", "state_of_charge"), ("Store", "e"))

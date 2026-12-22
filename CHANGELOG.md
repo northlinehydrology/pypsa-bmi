@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.3.0 (2026-12-22)
+
+The variables are renamed to CSDMS Standard Names, and CO2 gets its own variables in SI units. Names break; there
+are no aliases.
+
+- **Renamed** (13 of 24; the full old and new list is in
+  [docs/standard-names.md](docs/standard-names.md#renamed-in-030)):
+  - `bus_electric_load__added_power` -> `bus_load~added__power`, `bus_electric_load__power` -> `bus_load__power`,
+    `bus__unserved_power` -> `bus_load~unserved__power`
+  - `generator__electric_power` -> `generator__power`
+  - `line__active_power_flow` -> `line__active_power`
+  - `link__active_power_flow` -> `link_bus0__power`, `link_bus1__active_power_flow` -> `link_bus1__power` (and
+    `bus2` and on)
+  - `storage__electric_power` -> `storage-unit__power`, `storage__state_of_charge` -> `storage-unit__energy`,
+    `storage__nominal_power` -> `storage-unit__nominal_power`, `storage__energy_capacity` ->
+    `storage-unit__energy_capacity`
+  - `network__transmission_power_loss` -> `network__power_loss`
+- **Names that said the wrong thing.** `electric` is dropped: the load at a gas bus is gas load, and generators and
+  storage units can sit on gas buses. `storage__state_of_charge` held MWh, not a fraction. The losses include each
+  conversion in a multi-carrier link, not just transmission. Links carry DC, gas and CO2, so their ports are power
+  by port, not AC active power.
+- **CO2 in kg and kg s-1.** At a CO2 bus PyPSA's values are t and t/h, while link ports, stores and the bus price
+  said MW, MWh and currency MWh-1. New outputs hold them, at CO2 buses only and NaN elsewhere:
+  `link_bus0_carbon-dioxide__mass_flow_rate` (and `bus1`, `bus2`, ...), `store_carbon-dioxide__mass_flow_rate`,
+  `store_carbon-dioxide__mass`, `store_carbon-dioxide__mass_capacity` and `bus_carbon-dioxide__marginal_price`
+  (currency kg-1). Loads, generators and links rated at a CO2 `bus0` get theirs too, where the network has them:
+  `bus_load_carbon-dioxide__mass_flow_rate`, `bus_load~unserved_carbon-dioxide__mass_flow_rate`,
+  `generator_carbon-dioxide__mass_flow_rate`, `generator_carbon-dioxide__nominal_mass_flow_rate` and
+  `link_carbon-dioxide__nominal_mass_flow_rate` (kg s-1), so emissions loads and process-emissions generators stay
+  visible. The power and energy variables are NaN at CO2 buses; `network__power_loss` and the network-wide balance
+  leave CO2 out, so both are MW alone. A CO2 bus is one whose carrier is `co2` or `co2 ` and a word. Added load at a
+  CO2 bus is refused.
+- The saved state's format goes to version 2 (it keeps the variables by name), so 0.2's states don't load.
+
 ## 0.2.0 (2026-12-10)
 
 Gas and power together, so a sector network in PyPSA-USA's layout dispatches in rolling windows (asked Dec 9, 2026,
