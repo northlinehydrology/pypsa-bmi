@@ -36,7 +36,7 @@ water.
 **Status:** 0.2.0, released 2026-12-10 ([PyPI](https://pypi.org/project/pypsa-bmi/)). It works with PyPSA 1.4.0 and HiGHS
 1.16 ([COMPATIBILITY.md](COMPATIBILITY.md)). CI runs it on Linux, macOS and Windows, with these checks:
 
-- the suite: 50 tests on networks made from PyPSA's own public examples (`ac_dc_meshed`, `storage_hvdc`), with
+- the suite: 54 tests on networks made from PyPSA's own public examples (`ac_dc_meshed`, `storage_hvdc`), with
   storage, lossy links, PyPSA's line loss approximation, unit commitment, and a gas sector in PyPSA-USA's layout
   (stores, a pipeline, underground storage, gas plants as links with a CO2 port);
 - CSDMS's BMI conformance tests, on each test network;
@@ -205,6 +205,12 @@ Each kind of object (bus, generator, line, link, storage, store) has a window gr
 and a points grid with each object's coordinates: buses where the network puts them, generators and storage at
 their bus (stores too), lines and links at the midpoint of their buses. The wrapper's own load-shedding generators are not in
 the generator grids. More in [docs/design.md](docs/design.md#variables).
+
+### Standard names
+
+The names follow the CSDMS Standard Names rules. The CSN registry, last changed in 2016, has almost no power-system
+names, so all 24 here are new. [docs/standard-names.md](docs/standard-names.md) lists each one with its PyPSA variable
+and the closest registry name, and a test holds that list to the wrapper.
 
 ## What it refuses
 
