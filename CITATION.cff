@@ -6,8 +6,8 @@ authors:
   - family-names: Sommerlot
     given-names: Andrew
     affiliation: Northline Hydrology
-version: 0.2.0
-date-released: 2026-12-10
+version: 0.3.0
+date-released: 2026-12-21
 license: BSD-3-Clause
 repository-code: "https://github.com/northlinehydrology/pypsa-bmi"
 keywords:
