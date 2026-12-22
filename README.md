@@ -33,10 +33,10 @@ With these, a driver that steps several models one day at a time, such as
 loads and plant availability, and book its electricity in a ledger that must close. The wrapper knows nothing about
 water.
 
-**Status:** 0.3.0, not yet released (0.2.0, released 2026-12-10, is on [PyPI](https://pypi.org/project/pypsa-bmi/)). It works with PyPSA 1.4.0 and HiGHS
+**Status:** 0.3.0, released 2026-12-22 ([PyPI](https://pypi.org/project/pypsa-bmi/)). It works with PyPSA 1.4.0 and HiGHS
 1.16 ([COMPATIBILITY.md](COMPATIBILITY.md)). CI runs it on Linux, macOS and Windows, with these checks:
 
-- the suite: 62 tests on networks made from PyPSA's own public examples (`ac_dc_meshed`, `storage_hvdc`), with
+- the suite: 64 tests on networks made from PyPSA's own public examples (`ac_dc_meshed`, `storage_hvdc`), with
   storage, lossy links, PyPSA's line loss approximation, unit commitment, and a gas sector in PyPSA-USA's layout
   (stores, a pipeline, underground storage, gas plants as links with a CO2 port), and on a small network with CO2
   at every kind of link port and store;

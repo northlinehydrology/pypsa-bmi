@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-12-22)
 
 The variables are renamed to CSDMS Standard Names, and CO2 gets its own variables in SI units. Names break; there
 are no aliases.
