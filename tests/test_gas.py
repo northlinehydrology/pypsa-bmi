@@ -67,15 +67,18 @@ def test_link_ports_follow_efficiency(nets):
     p0 = rows(m, "link_bus0__power", "link")
     p1 = rows(m, "link_bus1__power", "link")
     p2 = rows(m, "link_bus2__power", "link")
+    c2 = rows(m, "link_bus2_carbon-dioxide__mass_flow_rate", "link")      # kg s-1
     for name in ("Frankfurt Gas", "Manchester Gas"):
         assert np.allclose(p1[name], -n.links.at[name, "efficiency"] * p0[name], atol=1e-6)
-        assert np.allclose(p2[name], -N.CO2_PER_MWH_GAS * p0[name], atol=1e-6)
+        assert np.isnan(p2[name]).all()                                     # CO2, not power
+        assert np.allclose(c2[name] * 3.6, -N.CO2_PER_MWH_GAS * p0[name], atol=1e-6)   # kg s-1 x 3.6 = t/h
     assert np.allclose(p1["DE UK pipeline"], -N.GAS_PIPELINE_EFFICIENCY * p0["DE UK pipeline"], atol=1e-6)
     assert np.all(p2["DE UK pipeline"] == 0.0)
+    assert np.isnan(c2["DE UK pipeline"]).all()
     # the CO2 the plants send is the CO2 bus's store charging
-    co2 = m.carrier_balance["co2"]
+    co2 = m.carrier_balance["co2"]                                          # t/h
     assert np.allclose(co2["links"], -co2["stores"], atol=1e-6)
-    assert co2["links"].sum() == pytest.approx(-(p2["Frankfurt Gas"] + p2["Manchester Gas"]).sum())
+    assert co2["links"].sum() == pytest.approx(-(c2["Frankfurt Gas"] + c2["Manchester Gas"]).sum() * 3.6)
 
 
 def test_stores_carry_across_windows(nets):
@@ -83,7 +86,11 @@ def test_stores_carry_across_windows(nets):
     e_initial with no loss, as PyPSA's own; every later window starts from where the last one left off."""
     m, out = run(nets("gas"))
     n = m.network
-    e, p = out["store__energy"], out["store__power"]
+    # the CO2 store's in kg and kg s-1, the others' in MWh and MW; all back in PyPSA's units here (t, t/h)
+    co2 = np.isnan(out["store__energy"])
+    assert (co2.any(axis=1) == (np.array(m.ids["store"]) == "co2 atmosphere")).all()
+    e = np.where(co2, out["store_carbon-dioxide__mass"] / 1000, out["store__energy"])
+    p = np.where(co2, out["store_carbon-dioxide__mass_flow_rate"] * 3.6, out["store__power"])
     sl = n.stores.loc[m.ids["store"], "standing_loss"].to_numpy(float)[:, None]
     want = np.empty_like(e)
     want[:, 0] = N.GAS_STORAGE["e_initial"] * (np.array(m.ids["store"]) == "UK gas storage") - p[:, 0]
@@ -133,7 +140,7 @@ def test_a_restart_carries_the_stores(nets):
     want, got = restored(nets("gas"), 1, 2)
     for v in want:
         for w, g in zip(want[v], got[v]):
-            assert np.allclose(w, g, atol=1e-6, rtol=0), v
+            assert np.allclose(w, g, atol=1e-6, rtol=0, equal_nan=True), v
 
     def emptied(text):
         """Negative control: the gas storage emptied to its cushion in the saved hours."""
@@ -145,7 +152,7 @@ def test_a_restart_carries_the_stores(nets):
         return json.dumps(x)
 
     want, got = restored(nets("gas"), 1, 1, change=emptied)
-    assert not all(np.allclose(w, g, atol=1e-3) for v in want for w, g in zip(want[v], got[v]))
+    assert not all(np.allclose(w, g, atol=1e-3, equal_nan=True) for v in want for w, g in zip(want[v], got[v]))
 
 
 def test_networks_without_stores_are_as_before(nets):

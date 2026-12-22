@@ -36,9 +36,10 @@ water.
 **Status:** 0.2.0, released 2026-12-10 ([PyPI](https://pypi.org/project/pypsa-bmi/)). It works with PyPSA 1.4.0 and HiGHS
 1.16 ([COMPATIBILITY.md](COMPATIBILITY.md)). CI runs it on Linux, macOS and Windows, with these checks:
 
-- the suite: 54 tests on networks made from PyPSA's own public examples (`ac_dc_meshed`, `storage_hvdc`), with
+- the suite: 62 tests on networks made from PyPSA's own public examples (`ac_dc_meshed`, `storage_hvdc`), with
   storage, lossy links, PyPSA's line loss approximation, unit commitment, and a gas sector in PyPSA-USA's layout
-  (stores, a pipeline, underground storage, gas plants as links with a CO2 port);
+  (stores, a pipeline, underground storage, gas plants as links with a CO2 port), and on a small network with CO2
+  at every kind of link port and store;
 - CSDMS's BMI conformance tests, on each test network;
 - the wheel installed on its own.
 
@@ -194,12 +195,20 @@ until set again; outputs are the window just solved, and NaN before the first.
 | `bus__marginal_price` | out | currency MWh-1 | bus x hour (NaN under unit commitment) |
 | `line__active_power`, `link_bus0__power` | out | MW | line or link x hour (a link's `p0`, what it takes at `bus0`) |
 | `link_bus1__power`, `link_bus2__power`, ... | out | MW | link x hour: `p1`, `p2`, ... (negative where the link delivers); `bus2` and on only where some link uses them |
+| `link_bus0_carbon-dioxide__mass_flow_rate`, `link_bus1_…`, `link_bus2_…`, ... | out | kg s-1 | link x hour: the same ports where they are CO2 buses |
 | `store__power` | out | MW | store x hour, positive giving to its bus |
 | `store__energy` | out | MWh | store x hour |
+| `store_carbon-dioxide__mass_flow_rate`, `store_carbon-dioxide__mass` | out | kg s-1, kg | store x hour: stores at CO2 buses |
+| `bus_carbon-dioxide__marginal_price` | out | currency kg-1 | bus x hour: CO2 buses |
 | `storage-unit__power` | out | MW | storage x hour, positive discharging |
 | `storage-unit__energy` | out | MWh | storage x hour |
 | `network__power_loss` | out | MW | 1 x hour |
-| `bus__nominal_voltage`, `generator__nominal_power`, `line__nominal_apparent_power`, `link__nominal_power`, `storage-unit__nominal_power`, `storage-unit__energy_capacity`, `store__energy_capacity` | out | kV, MW, MVA, MW, MW, MWh, MWh | points |
+| `bus__nominal_voltage`, `generator__nominal_power`, `line__nominal_apparent_power`, `link__nominal_power`, `storage-unit__nominal_power`, `storage-unit__energy_capacity`, `store__energy_capacity`, `store_carbon-dioxide__mass_capacity` | out | kV, MW, MVA, MW, MW, MWh, MWh, kg | points |
+
+**CO2 has its own variables.** PyPSA counts CO2 at a CO2 bus (carrier `co2`, or `co2 ` and a word) in t and t/h.
+Those values are in the carbon-dioxide variables, in kg and kg s-1 (and the price per kg), which are NaN everywhere
+else; the power and energy variables are NaN at CO2 buses, and the losses and network-wide balance leave CO2 out.
+The carbon-dioxide variables are returned only where the network has a CO2 bus.
 
 Each kind of object (bus, generator, line, link, storage, store) has a window grid (uniform rectilinear, objects x hours)
 and a points grid with each object's coordinates: buses where the network puts them, generators and storage at
@@ -209,7 +218,7 @@ the generator grids. More in [docs/design.md](docs/design.md#variables).
 ### Standard names
 
 The names are CSDMS Standard Names (CSN). The CSN registry, last changed in 2016, has almost no power-system
-names, so all of them here are new, built by its rules. [docs/standard-names.md](docs/standard-names.md) lists each one
+names, so all 31 here are new, built by its rules. [docs/standard-names.md](docs/standard-names.md) lists each one
 with its PyPSA variable and the closest registry name, and a test holds that list to the wrapper. 0.3.0 renamed 13
 of them; the old and new names are listed there.
 

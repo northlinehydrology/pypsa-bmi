@@ -1,6 +1,6 @@
 """CSDMS's BMI conformance tests (bmi-tester) on PypsaBmi, run on a test network.
 
-    uv run python tools/bmi_conformance.py [meshed | storage | lossy | committable]
+    uv run python tools/bmi_conformance.py [meshed | storage | lossy | committable | gas | co2]
 
 Builds the network from PyPSA's public examples (tests/networks.py) and runs bmi-tester's stages 1 to 3 (info,
 time, variables, values and grids) with pytest directly; its `bmi-test` command doesn't load its own fixtures

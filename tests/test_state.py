@@ -45,7 +45,7 @@ def restored(cfg, before: int, after: int, change=None):
 
 
 def close(want, got, tol=1e-6) -> bool:
-    return all(np.allclose(w, g, atol=tol, rtol=0) for v in want for w, g in zip(want[v], got[v]))
+    return all(np.allclose(w, g, atol=tol, rtol=0, equal_nan=True) for v in want for w, g in zip(want[v], got[v]))
 
 
 @pytest.mark.parametrize("name", ["storage", "committable"])

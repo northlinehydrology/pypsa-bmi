@@ -121,8 +121,10 @@ with efficiency below 1 puts out more than it takes in when it runs backwards, s
 should be its own link.
 
 The network-wide balance adds what stores give their buses (`store_charging`, minus `p`) where there are stores.
-Across carriers it is a sum of unlike things (MW of gas and of electricity, t/h of CO2), so its link "losses" there
-include each conversion; it still closes. The balance at each carrier's buses is the one to read:
+It leaves out CO2 buses and everything at them, CO2 ports of links included, so it is in MW throughout: MW of gas and
+of electricity, whose link "losses" include each conversion. It still closes, being the sum of the other buses'
+balances. `network__power_loss` leaves the CO2 ports out the same way. The CO2 is in the carbon-dioxide variables
+(kg, kg s-1) and in the CO2 carrier's balance below (t/h). The balance at each carrier's buses is the one to read:
 
     generation + unserved + storage + stores + links = load + line losses
 
@@ -166,7 +168,8 @@ then the next. Kinds with no objects get no grids and no variables.
 | `link__nominal_power` | out | MW | link points (at the midpoint) |
 | `storage-unit__nominal_power`, `storage-unit__energy_capacity` | out | MW, MWh | storage points |
 
-Storage is PyPSA's StorageUnit. Generators and storage sit at their bus's coordinates; `get_grid_x` and
+`storage-unit` is PyPSA's StorageUnit. Stores, the link ports past `bus0`, link availability and the
+carbon-dioxide variables are in the README's table; [standard-names.md](standard-names.md) lists every name. Generators and storage sit at their bus's coordinates; `get_grid_x` and
 `get_grid_y` give the network's own `x` and `y` (often longitude and latitude). Time is hours since the first
 snapshot (`h since <first snapshot>`).
 

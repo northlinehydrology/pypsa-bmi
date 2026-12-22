@@ -45,6 +45,18 @@ def bus_carrier(n: pypsa.Network) -> pd.Series:
     return c.where(c != "", "AC")
 
 
+# PyPSA counts CO2 in t, and its flows in t/h; the BMI gives them in SI units.
+KG_PER_T = 1000.0
+KG_S_PER_T_H = 1000.0 / 3600.0
+
+
+def is_co2_carrier(carrier: str) -> bool:
+    """A CO2 bus's carrier, as PyPSA-USA and PyPSA-Eur name them: ``co2``, or ``co2`` and a word (``co2 stored``,
+    ``co2 sequestered``), in any case. Everything at such a bus is t of CO2 (t/h for flows), not MW."""
+    c = str(carrier).strip().lower()
+    return c == "co2" or c.startswith("co2 ")
+
+
 @dataclass
 class _Var:
     name: str
@@ -155,12 +167,45 @@ class PypsaBmi(Bmi):
         self._loads_after = list(n.loads.index)  # the network's own loads and the added ones
         self._load_by_bus_all = self._by_bus(n.loads.bus)
 
+        # CO2 buses, and what sits at them: their values are t and t/h, so the power and energy variables are NaN
+        # there and the carbon-dioxide variables (kg, kg s-1) hold them.
+        self._carrier = bus_carrier(n).reindex(buses).to_numpy()
+        self._co2 = np.array([is_co2_carrier(c) for c in self._carrier], dtype=bool)
+        co2_buses = set(np.array(buses, dtype=object)[self._co2])
+
+        def at_co2(bus_of) -> np.ndarray:
+            return np.array([str(b) in co2_buses for b in bus_of], dtype=bool)
+
+        self._at_co2 = at_co2
+        self._co2_gen = at_co2(n.generators.loc[gens, "bus"])
+        self._co2_su = at_co2(n.storage_units.bus)
+        self._co2_store = at_co2(n.stores.bus)
+        self._co2_load = at_co2(n.loads.loc[self._loads_after, "bus"])
+        self._co2_port = {k: at_co2(n.links[f"bus{k}"].fillna("").astype(str)) for k in [0, *self._ports]} \
+            if links else {}
+        has_co2 = bool(self._co2.any())
+
         # Variables.
         def arr(kind, fill=np.nan, window=True):
             k = len(self.ids[kind])
             return np.full((k, W) if window else (k,), fill, dtype=float)
 
         cur = f"{cfg.currency} MWh-1"
+
+        def nan_at(values, mask):
+            return np.where(mask, np.nan, values)
+
+        carbon = [
+            ("bus_carbon-dioxide__marginal_price", "bus", True, f"{cfg.currency} kg-1", "out", arr("bus")),
+            *((f"link_bus{k}_carbon-dioxide__mass_flow_rate", "link", True, "kg s-1", "out", arr("link"))
+              for k in ([0, *self._ports] if links else [])),
+            ("store_carbon-dioxide__mass_flow_rate", "store", True, "kg s-1", "out", arr("store")),
+            ("store_carbon-dioxide__mass", "store", True, "kg", "out", arr("store")),
+        ] if has_co2 else []
+        carbon_points = [
+            ("store_carbon-dioxide__mass_capacity", "store", False, "kg", "out",
+             np.where(self._co2_store, n.stores.e_nom.to_numpy(float) * KG_PER_T, np.nan)),
+        ] if has_co2 else []
         specs = [
             ("bus_load~added__power", "bus", True, "MW", "in", arr("bus", 0.0)),
             ("generator__available_capacity_fraction", "generator", True, "1", "in", arr("generator", 1.0)),
@@ -178,17 +223,21 @@ class PypsaBmi(Bmi):
             ("store__power", "store", True, "MW", "out", arr("store")),
             ("store__energy", "store", True, "MWh", "out", arr("store")),
             ("network__power_loss", "network", True, "MW", "out", arr("network")),
+            *carbon,
             ("bus__nominal_voltage", "bus", False, "kV", "out", n.buses.v_nom.to_numpy(float).copy()),
             ("generator__nominal_power", "generator", False, "MW", "out",
-             n.generators.loc[gens, "p_nom"].to_numpy(float).copy()),
+             nan_at(n.generators.loc[gens, "p_nom"].to_numpy(float), self._co2_gen)),
             ("line__nominal_apparent_power", "line", False, "MVA", "out",
              n.lines.s_nom.to_numpy(float).copy()),
-            ("link__nominal_power", "link", False, "MW", "out", n.links.p_nom.to_numpy(float).copy()),
+            ("link__nominal_power", "link", False, "MW", "out",
+             nan_at(n.links.p_nom.to_numpy(float), self._co2_port.get(0, False))),
             ("storage-unit__nominal_power", "storage", False, "MW", "out",
-             n.storage_units.p_nom.to_numpy(float).copy()),
+             nan_at(n.storage_units.p_nom.to_numpy(float), self._co2_su)),
             ("storage-unit__energy_capacity", "storage", False, "MWh", "out",
-             (n.storage_units.p_nom * n.storage_units.max_hours).to_numpy(float).copy()),
-            ("store__energy_capacity", "store", False, "MWh", "out", n.stores.e_nom.to_numpy(float).copy()),
+             nan_at((n.storage_units.p_nom * n.storage_units.max_hours).to_numpy(float), self._co2_su)),
+            ("store__energy_capacity", "store", False, "MWh", "out",
+             nan_at(n.stores.e_nom.to_numpy(float), self._co2_store)),
+            *carbon_points,
         ]
         # Kinds with no objects get no grids and no variables.
         self._vars = {s[0]: _Var(*s) for s in specs if self.ids[s[1]]}
@@ -212,7 +261,6 @@ class PypsaBmi(Bmi):
         self.store_balance: dict[str, np.ndarray] = {}    # the last window's, MWh by store
         self.carrier_balance: dict[str, dict[str, np.ndarray]] = {}  # the last window's, by bus carrier, MW by hour
         self.carrier_windows: list[dict] = []             # each window's, by bus carrier, MWh
-        self._carrier = bus_carrier(n).reindex(buses).to_numpy()
 
     def _by_bus(self, bus_of: pd.Series) -> np.ndarray:
         """Matrix (objects x buses) summing objects at each bus."""
@@ -261,6 +309,8 @@ class PypsaBmi(Bmi):
                 raise ValueError(f"{name} must be finite and >= 0")
         if not np.isfinite(added).all():
             raise ValueError("bus_load~added__power must be finite")
+        if (added[self._co2] != 0).any():
+            raise ValueError("bus_load~added__power must be 0 at a CO2 bus: it is power, and a CO2 bus holds t/h")
 
         gens = self.ids["generator"]
         pmax = n.generators_t.p_max_pu
@@ -329,56 +379,82 @@ class PypsaBmi(Bmi):
             return df.reindex(index=kept, columns=cols).to_numpy(float).T
 
         gens, buses = self.ids["generator"], self.ids["bus"]
+        co2 = self._co2[:, None]
+
+        def split(values, mask, factor):
+            """Rows at a CO2 bus to the carbon-dioxide variable (times ``factor``), the rest to the power one."""
+            mask = np.asarray(mask, dtype=bool)[:, None]
+            return np.where(mask, np.nan, values), np.where(mask, values * factor, np.nan)
+
         gp = n.generators_t.p
         if gens:
-            v["generator__power"].data[:] = take(gp, gens)
+            v["generator__power"].data[:] = np.where(self._co2_gen[:, None], np.nan, take(gp, gens))
         shed = take(gp, self._shed)
-        v["bus_load~unserved__power"].data[:] = shed
+        v["bus_load~unserved__power"].data[:] = np.where(co2, np.nan, shed)
         lp = take(n.loads_t.p, self._loads_after)                    # loads x hours
-        v["bus_load__power"].data[:] = self._load_by_bus_all.T @ lp
+        v["bus_load__power"].data[:] = np.where(co2, np.nan, self._load_by_bus_all.T @ lp)
         # A mixed-integer window (unit commitment) has no duals: the price is NaN, never PyPSA's zeros.
         mp = n.buses_t.marginal_price
         integer = "I" in n.model.type
-        v["bus__marginal_price"].data[:] = take(mp, buses) if not (mp.empty or integer) else np.nan
+        price = take(mp, buses) if not (mp.empty or integer) else np.full((len(buses), len(kept)), np.nan)
+        power, mass = split(price, self._co2, 1.0 / KG_PER_T)        # currency per t to per kg
+        v["bus__marginal_price"].data[:] = power
+        if "bus_carbon-dioxide__marginal_price" in v:
+            v["bus_carbon-dioxide__marginal_price"].data[:] = mass
         if self.ids["line"]:
             v["line__active_power"].data[:] = take(n.lines_t.p0, self.ids["line"])
         if self.ids["link"]:
-            v["link_bus0__power"].data[:] = take(n.links_t.p0, self.ids["link"])
-            for k in self._ports:
-                v[f"link_bus{k}__power"].data[:] = np.nan_to_num(take(n.links_t[f"p{k}"], self.ids["link"]))
+            for k in [0, *self._ports]:
+                p = take(n.links_t[f"p{k}"], self.ids["link"])
+                power, mass = split(p if k == 0 else np.nan_to_num(p), self._co2_port[k], KG_S_PER_T_H)
+                v[f"link_bus{k}__power"].data[:] = power
+                if f"link_bus{k}_carbon-dioxide__mass_flow_rate" in v:
+                    v[f"link_bus{k}_carbon-dioxide__mass_flow_rate"].data[:] = mass
         st = self.ids["store"]
         if st:
-            v["store__power"].data[:] = take(n.stores_t.p, st)
-            v["store__energy"].data[:] = take(n.stores_t.e, st)
+            power, mass = split(take(n.stores_t.p, st), self._co2_store, KG_S_PER_T_H)
+            v["store__power"].data[:] = power
+            if "store_carbon-dioxide__mass_flow_rate" in v:
+                v["store_carbon-dioxide__mass_flow_rate"].data[:] = mass
+            energy, mass = split(take(n.stores_t.e, st), self._co2_store, KG_PER_T)
+            v["store__energy"].data[:] = energy
+            if "store_carbon-dioxide__mass" in v:
+                v["store_carbon-dioxide__mass"].data[:] = mass
         su = self.ids["storage"]
         if su:
-            v["storage-unit__power"].data[:] = take(n.storage_units_t.p, su)
-            v["storage-unit__energy"].data[:] = take(n.storage_units_t.state_of_charge, su)
+            m_su = self._co2_su[:, None]
+            v["storage-unit__power"].data[:] = np.where(m_su, np.nan, take(n.storage_units_t.p, su))
+            v["storage-unit__energy"].data[:] = np.where(m_su, np.nan, take(n.storage_units_t.state_of_charge, su))
 
-        # Losses: what every branch takes in at its ports, summed (zero for a lossless branch).
+        # Losses: what every branch takes in at its ports, summed (zero for a lossless branch), at every bus but CO2
+        # buses: what a link sends to a CO2 bus is t/h, not a loss of power.
         loss = np.zeros(len(kept))
         for comp in ("Line", "Transformer", "Link"):
             names = list(n.components[comp].static.index)
             if not names:
                 continue
-            dyn = n.components[comp].dynamic
+            static, dyn = n.components[comp].static, n.components[comp].dynamic
             ports = sorted(k for k in dyn.keys() if k.startswith("p") and k[1:].isdigit())
             for p in ports:
                 df = dyn[p]
-                if df.empty or not set(names) & set(df.columns):
+                if df.empty or not set(names) & set(df.columns) or f"bus{p[1:]}" not in static:
                     continue
-                loss += np.nan_to_num(take(df, names)).sum(axis=0)
+                keep = ~self._at_co2(static.loc[names, f"bus{p[1:]}"].fillna("").astype(str))
+                loss += (np.nan_to_num(take(df, names)) * keep[:, None]).sum(axis=0)
         v["network__power_loss"].data[0] = loss
 
-        # The window's energy balance, network-wide, MW by hour:
-        # generation + unserved = load + losses + storage charging.
-        gen = (take(gp, gens) * n.generators.loc[gens, "sign"].to_numpy(float)[:, None]).sum(axis=0) if gens \
-            else np.zeros(len(kept))
-        charging = -take(n.storage_units_t.p, su).sum(axis=0) if su else np.zeros(len(kept))
-        b = {"generation": gen, "unserved": shed.sum(axis=0), "load": lp.sum(axis=0), "losses": loss,
-             "storage_charging": charging}
+        # The window's energy balance, network-wide, MW by hour, at every bus but CO2 buses (their t/h balance is
+        # in carrier_balance): generation + unserved = load + losses + storage charging.
+        def total(values, mask):
+            return np.where(np.asarray(mask, dtype=bool)[:, None], 0.0, values).sum(axis=0)
+
+        gen = total(take(gp, gens) * n.generators.loc[gens, "sign"].to_numpy(float)[:, None], self._co2_gen) \
+            if gens else np.zeros(len(kept))
+        charging = -total(take(n.storage_units_t.p, su), self._co2_su) if su else np.zeros(len(kept))
+        b = {"generation": gen, "unserved": total(shed, self._co2), "load": total(lp, self._co2_load),
+             "losses": loss, "storage_charging": charging}
         if st:
-            b["store_charging"] = -take(n.stores_t.p, st).sum(axis=0)
+            b["store_charging"] = -total(take(n.stores_t.p, st), self._co2_store)
         b["residual"] = (b["generation"] + b["unserved"] - b["load"] - b["losses"] - b["storage_charging"]
                          - b.get("store_charging", 0.0))
         self.balance = b

@@ -17,7 +17,7 @@ REGISTRY = Path(__file__).parent / "data" / "csdms_names.txt"
 # The CSN grammar, from the registry's README and the standard_names package: an object part, "__", a quantity part.
 CSN = re.compile(r"^[a-z]([a-zA-Z0-9~-]|_(?!_))*(__)[a-z0-9]([a-z0-9~-]|_(?!_))*[a-z0-9]$")
 
-# Between them, these test networks have every kind of object and a link with a third port.
+# Between them, these test networks have every kind of object, a link with a third port, and a CO2 bus and store.
 NETWORKS = ("storage", "gas")
 
 
@@ -64,6 +64,7 @@ def test_every_name_follows_the_grammar(names):
     assert not bad, f"not CSDMS Standard Names: {bad}"
     # Links of more than three ports add link_bus3__... and on.
     assert all(CSN.match(f"link_bus{k}__power") for k in range(0, 12))
+    assert all(CSN.match(f"link_bus{k}_carbon-dioxide__mass_flow_rate") for k in range(0, 12))
 
 
 @pytest.mark.skipif(not DOC.exists(), reason="needs the source checkout")

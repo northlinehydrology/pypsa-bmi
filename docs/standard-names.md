@@ -21,33 +21,48 @@ where one shares the quantity's form; blank where none is close. Variables of a 
 | `generator__available_capacity_fraction` | in | 1 | new | | multiplies the network's own `generators_t.p_max_pu` | Share of the generator's available capacity that stays available, by hour (a derating); 1 until set |
 | `line__capacity_fraction` | in | 1 | new | | multiplies the network's own `lines_t.s_max_pu` | Share of the line's capacity that stays available, by hour; 1 until set |
 | `link__capacity_fraction` | in | 1 | new | | multiplies the network's own `links_t.p_max_pu` and `links_t.p_min_pu` | Share of the link's capacity that stays available, by hour (a pipeline or a gas field losing output); 1 until set |
-| `generator__power` | out | MW | new | `channel_water__power` | `generators_t.p` | Each generator's dispatch, by hour; the wrapper's load-shedding generators are left out |
-| `bus_load~unserved__power` | out | MW | new | | `generators_t.p` of the wrapper's generator `<bus> load shedding` | Load at the bus that no supply met, by hour |
-| `bus_load__power` | out | MW | new | | `loads_t.p`, summed by bus | Load at the bus, the network's own and the added, by hour; at a gas bus it is gas load |
-| `bus__marginal_price` | out | currency MWh-1 | new | `automobile__new_price` | `buses_t.marginal_price` | Marginal price at the bus, by hour; NaN in a mixed-integer window (unit commitment) |
+| `generator__power` | out | MW | new | `channel_water__power` | `generators_t.p` | Each generator's dispatch, by hour; the wrapper's load-shedding generators are left out; NaN at a CO2 bus |
+| `bus_load~unserved__power` | out | MW | new | | `generators_t.p` of the wrapper's generator `<bus> load shedding` | Load at the bus that no supply met, by hour; NaN at a CO2 bus |
+| `bus_load__power` | out | MW | new | | `loads_t.p`, summed by bus | Load at the bus, the network's own and the added, by hour; at a gas bus it is gas load; NaN at a CO2 bus |
+| `bus__marginal_price` | out | currency MWh-1 | new | `automobile__new_price` | `buses_t.marginal_price` | Marginal price at the bus, by hour; NaN in a mixed-integer window (unit commitment) and at a CO2 bus |
+| `bus_carbon-dioxide__marginal_price` | out | currency kg-1 | new | `automobile__new_price` | `buses_t.marginal_price` / 1000 | Marginal price of CO2 at a CO2 bus, by hour, per kg (PyPSA's is per t); NaN at other buses and in a mixed-integer window |
 | `line__active_power` | out | MW | new | | `lines_t.p0` | Power into the line at `bus0`, by hour |
-| `link_bus0__power` | out | MW | new | | `links_t.p0` | What the link takes in at `bus0`, by hour, in the carrier's units (MW of electricity or gas) |
-| `link_bus1__power` | out | MW | new | | `links_t.p1` | The link's flow at `bus1`, by hour, negative where it delivers |
-| `link_bus2__power` | out | MW | new | | `links_t.p2` | The link's flow at `bus2`, by hour, negative where it delivers; t/h at a CO2 bus; returned only where some link has a `bus2` |
-| `storage-unit__power` | out | MW | new | | `storage_units_t.p` | Each storage unit's power, by hour, positive discharging |
-| `storage-unit__energy` | out | MWh | new | | `storage_units_t.state_of_charge` | Energy held in the storage unit at the end of each hour |
-| `store__power` | out | MW | new | | `stores_t.p` | Each store's power, by hour, positive giving to its bus; t/h at a CO2 store |
-| `store__energy` | out | MWh | new | | `stores_t.e` | Energy (or CO2) held in the store at the end of each hour |
-| `network__power_loss` | out | MW | new | | `p0 + p1 (+ p2 ...)` of every line, transformer and link, summed | Network-wide losses, by hour; with multi-carrier links it includes each conversion |
+| `link_bus0__power` | out | MW | new | | `links_t.p0` | What the link takes in at `bus0`, by hour (MW of electricity or gas); NaN where `bus0` is a CO2 bus |
+| `link_bus1__power` | out | MW | new | | `links_t.p1` | The link's flow at `bus1`, by hour, negative where it delivers; NaN where `bus1` is a CO2 bus |
+| `link_bus2__power` | out | MW | new | | `links_t.p2` | The link's flow at `bus2`, by hour, negative where it delivers; 0 for a link with no `bus2`, NaN where it is a CO2 bus; returned only where some link has a `bus2` |
+| `link_bus0_carbon-dioxide__mass_flow_rate` | out | kg s-1 | new | `channel_water__mass_flow_rate` | `links_t.p0` x 1000 / 3600 | CO2 the link takes in at `bus0` where that is a CO2 bus (a sequestration link), by hour; NaN elsewhere |
+| `link_bus1_carbon-dioxide__mass_flow_rate` | out | kg s-1 | new | `channel_water__mass_flow_rate` | `links_t.p1` x 1000 / 3600 | CO2 at `bus1` where that is a CO2 bus, by hour, negative where the link delivers; NaN elsewhere |
+| `link_bus2_carbon-dioxide__mass_flow_rate` | out | kg s-1 | new | `channel_water__mass_flow_rate` | `links_t.p2` x 1000 / 3600 | CO2 at `bus2` where that is a CO2 bus (a gas plant's emissions), by hour, negative where the link delivers; NaN elsewhere; returned only where some link has a `bus2` |
+| `storage-unit__power` | out | MW | new | | `storage_units_t.p` | Each storage unit's power, by hour, positive discharging; NaN at a CO2 bus |
+| `storage-unit__energy` | out | MWh | new | | `storage_units_t.state_of_charge` | Energy held in the storage unit at the end of each hour; NaN at a CO2 bus |
+| `store__power` | out | MW | new | | `stores_t.p` | Each store's power, by hour, positive giving to its bus; NaN at a CO2 bus |
+| `store__energy` | out | MWh | new | | `stores_t.e` | Energy held in the store at the end of each hour; NaN at a CO2 bus |
+| `store_carbon-dioxide__mass_flow_rate` | out | kg s-1 | new | `channel_water__mass_flow_rate` | `stores_t.p` x 1000 / 3600 | CO2 a store at a CO2 bus gives its bus, by hour (negative taking it in); NaN at other stores |
+| `store_carbon-dioxide__mass` | out | kg | new | `automobile__mass` | `stores_t.e` x 1000 | CO2 held in a store at a CO2 bus at the end of each hour; NaN at other stores |
+| `network__power_loss` | out | MW | new | | `p0 + p1 (+ p2 ...)` of every line, transformer and link, summed | Network-wide losses, by hour; with multi-carrier links it includes each conversion; ports at CO2 buses are left out |
 | `bus__nominal_voltage` | out | kV | new | `battery__voltage` | `buses.v_nom` | Each bus's nominal voltage |
-| `generator__nominal_power` | out | MW | new | `automobile_engine__max_of_output_power` | `generators.p_nom` | Each generator's rated power |
+| `generator__nominal_power` | out | MW | new | `automobile_engine__max_of_output_power` | `generators.p_nom` | Each generator's rated power; NaN at a CO2 bus |
 | `line__nominal_apparent_power` | out | MVA | new | | `lines.s_nom` | Each line's rated apparent power |
-| `link__nominal_power` | out | MW | new | | `links.p_nom` | Each link's rated power, at `bus0` |
-| `storage-unit__nominal_power` | out | MW | new | | `storage_units.p_nom` | Each storage unit's rated power |
-| `storage-unit__energy_capacity` | out | MWh | new | | `storage_units.p_nom * storage_units.max_hours` | Each storage unit's energy capacity |
-| `store__energy_capacity` | out | MWh | new | | `stores.e_nom` | Each store's energy capacity |
+| `link__nominal_power` | out | MW | new | | `links.p_nom` | Each link's rated power, at `bus0`; NaN where `bus0` is a CO2 bus |
+| `storage-unit__nominal_power` | out | MW | new | | `storage_units.p_nom` | Each storage unit's rated power; NaN at a CO2 bus |
+| `storage-unit__energy_capacity` | out | MWh | new | | `storage_units.p_nom * storage_units.max_hours` | Each storage unit's energy capacity; NaN at a CO2 bus |
+| `store__energy_capacity` | out | MWh | new | | `stores.e_nom` | Each store's energy capacity; NaN at a CO2 bus |
+| `store_carbon-dioxide__mass_capacity` | out | kg | new | | `stores.e_nom` x 1000 | CO2 capacity of a store at a CO2 bus; NaN at other stores |
 
-24 names: 0 in the registry, 24 new. `storage-unit` is PyPSA's StorageUnit and `store` its Store. The model variables
+31 names: 0 in the registry, 31 new. `storage-unit` is PyPSA's StorageUnit and `store` its Store. The model variables
 are PyPSA's, on the network `n` (`n.generators_t.p`). The currency in the price's units is the config's `currency`
 (USD by default).
 
 A network with links of more than three ports adds `link_bus3__power` and on, from `links_t.p3` and on,
-in the same form as `link_bus2__power`. The test checks their names against the grammar too.
+in the same form as `link_bus2__power` (and `link_bus3_carbon-dioxide__mass_flow_rate` and on, where it has a CO2
+bus). The test checks their names against the grammar too.
+
+**CO2.** PyPSA counts CO2 at a CO2 bus in t and t/h, where everything else is MW and MWh. BMI gives one units string
+per variable, so CO2 has its own variables, in kg, kg s-1 and currency kg-1, holding values only at CO2 buses and
+NaN elsewhere; the power and energy variables are NaN at CO2 buses. A CO2 bus is one whose carrier is `co2` or
+starts with `co2 ` (`co2 stored`, `co2 sequestered`, as PyPSA-USA and PyPSA-Eur name them), in any case. The seven
+carbon-dioxide variables are returned only where the network has a CO2 bus (and the store ones only where it has
+stores).
 
 ## Renamed in 0.3.0
 
