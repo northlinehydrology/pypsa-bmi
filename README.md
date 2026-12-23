@@ -222,7 +222,7 @@ the generator grids. More in [docs/design.md](docs/design.md#variables).
 ### Standard names
 
 The names are CSDMS Standard Names (CSN). The CSN registry, last changed in 2016, has almost no power-system
-names, so all 31 here are new, built by its rules. [docs/standard-names.md](docs/standard-names.md) lists each one
+names, so all 36 here are new, built by its rules. [docs/standard-names.md](docs/standard-names.md) lists each one
 with its PyPSA variable and the closest registry name, and a test holds that list to the wrapper. 0.3.0 renamed 13
 of them; the old and new names are listed there.
 
